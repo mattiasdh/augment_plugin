@@ -30,7 +30,7 @@ One folder per skill, named as its SKILL.md names it:
   README.md       optional; a third-party skill says so here and is not edited
 ```
 
-A folder carrying `.claude-plugin/` is a plugin's review copy, not a skill, and the checks pass over it; keep such copies under `<root>/_plugins/`. A third-party skill kept as a read-only copy says so in its README and is replaced, never edited.
+A folder carrying `.claude-plugin/` is a plugin's review copy, not a skill, and the checks pass over it; keep such copies under `<root>/_plugins/`. A skill that moved into a plugin keeps its folder here for its lessons only: its SKILL.md is a stub with `moved_to: <plugin>` in the frontmatter, `skill_memory.py` still reads and writes its MEMORY.md, and `package_skill.py` neither packages nor checks it. A third-party skill kept as a read-only copy says so in its README and is replaced, never edited.
 
 ## The skill's memory
 

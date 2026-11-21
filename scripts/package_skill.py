@@ -15,7 +15,9 @@ Left out of the package: `dist/`, CHANGELOG.md, README.md, MEMORY.md (the skill'
 live lessons, read from the vault at Preflight, never a snapshot), dotfiles and any
 `_`-prefixed folder (`_archive/`, for superseded versions kept for the record).
 A folder under the root that carries `.claude-plugin/` is a plugin's review copy,
-not a skill, and the checks pass over it.
+not a skill, and the checks pass over it. A skill whose SKILL.md frontmatter has
+`moved_to: <plugin>` now lives in that plugin and keeps only its lessons here
+(MEMORY.md, read by skill_memory.py): it is neither packaged nor checked.
 
     package_skill.py <vault> <skill>        build dist/<skill>.skill when it changed
     package_skill.py <vault> --all          every skill folder with a SKILL.md
@@ -38,6 +40,15 @@ def skill_dirs(root):
         return []
     return [(d, os.path.join(base, d)) for d in sorted(os.listdir(base))
             if os.path.isdir(os.path.join(base, d)) and not d.startswith((".", "_"))]
+
+
+def moved_to(d):
+    """The plugin a skill moved to (frontmatter `moved_to`), or "" when it still lives here."""
+    sk = os.path.join(d, "SKILL.md")
+    if not os.path.isfile(sk):
+        return ""
+    fm, _ = split_note(open(sk, encoding="utf-8").read())
+    return str((fm or {}).get("moved_to") or "").strip()
 
 
 def packaged_files(d):
@@ -98,7 +109,7 @@ def check(root):
     sr = skills_root(root)
     for name, d in skill_dirs(root):
         rel = f"{sr}/{name}"
-        if os.path.isdir(os.path.join(d, ".claude-plugin")):
+        if os.path.isdir(os.path.join(d, ".claude-plugin")) or moved_to(d):
             continue
         sk = os.path.join(d, "SKILL.md")
         if not os.path.isfile(sk):
@@ -149,12 +160,18 @@ def main():
         print(f"skills: {len(skill_dirs(root))} folders, {len(issues)} issue(s)")
         return
     dirs = dict(skill_dirs(root))
-    names = [n for n in dirs if os.path.isfile(os.path.join(dirs[n], "SKILL.md"))] if a.all else [a.skill]
+    names = [n for n in dirs if os.path.isfile(os.path.join(dirs[n], "SKILL.md")) and not moved_to(dirs[n])] \
+        if a.all else [a.skill]
+    if a.all and not names:
+        print("skills: nothing to package (every skill folder moved to a plugin or has no SKILL.md)")
+        return
     if not names or names == [None]:
         sys.exit("name a skill, or pass --all")
     for name in names:
         if name not in dirs or not os.path.isfile(os.path.join(dirs[name], "SKILL.md")):
             sys.exit(f"no skill folder {name} with a SKILL.md under {skills_root(root)}")
+        if moved_to(dirs[name]):
+            sys.exit(f"{name} moved to the {moved_to(dirs[name])} plugin: package it there; this folder keeps its lessons")
         data, dp = build(name, dirs[name]), dist_path(name, dirs[name])
         if os.path.isfile(dp) and open(dp, "rb").read() == data:
             print(f"{name}: dist/{name}.skill unchanged")
