@@ -2,6 +2,12 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-11-22
+
+### Change
+
+**A vault skill can move into a plugin and keep its lessons in the vault.** A SKILL.md with `moved_to: <plugin>` in its frontmatter marks a folder that now holds only the skill's MEMORY.md and a stub: `package_skill.py --all` and `--check` pass over it, naming it is refused with the plugin's name, and `skill_memory.py` and the connector's `skill_memory_get`/`skill_memory_update` still read and write its lessons. First use: `archicad-tapir-ifc`, moved to the `archicad` plugin. Documented in `reference/skills.md`; tests in `tests/test_package_skill_moved.py`.
+
 ## v2026-11-03
 
 ### Bug fix
