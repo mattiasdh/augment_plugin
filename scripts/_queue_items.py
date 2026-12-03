@@ -5,7 +5,7 @@ A queue item is the bullet `- <ID> | <text> | <ask>` in the curated tail of
 bullet: its fields in this order, then its history, oldest first:
 
     - CV-261204-1 | `a-note` with `b-note` | Tag or dismiss.
-      - rev: 2
+      - rev: 2 actions=3fa9c1d2
       - state: open
       - recommendation: approve: both rest on the same mechanism
       - on-approve: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/apply_keywords.py" . ...`
@@ -15,21 +15,30 @@ bullet: its fields in this order, then its history, oldest first:
       - **2026-12-05 (sweep_queue): approve failed** sweep r2. `cmd` exited 1: last lines
       - **2026-12-06 (VERIFY, person):** approve, sweep r2. a note
 
-- `rev`: the revision, from 1; every change to what answering does bumps it.
+- `rev`: the revision, from 1; every change to what answering does bumps it. `actions=`
+  beside it is a digest of the on-approve and on-reject lines as the plugin wrote them: a
+  line edited by hand no longer matches, and an answer to it is refused as changed.
 - `state`: `open`, `held`, `pending-rebuild` or `resolved` (`ledger.item_state` reads it).
 - `recommendation`: `approve|hold|reject: <one sentence why>`.
-- `on-approve`: one line per shell command, each a code span, run in order from the vault
-  root; or the one line `queue for rebuild: <note path> -- <instruction>`.
-- `on-reject`: one line per command, or `none`.
+- `on-approve`: one line per command, each a code span, run in order from the vault root;
+  or the one line `queue for rebuild: <note path> -- <instruction>`. A command has the one
+  form `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py" <args...>`, `<name>` one of
+  `ALLOWED_SCRIPTS`; it is split with `shlex` and run without a shell, `${CLAUDE_PLUGIN_ROOT}`
+  the only substitution. Shell operators, `$` and backticks are refused.
+- `on-reject`: one line per command (the same form), or `none`.
 - `signals`: `age=<days> blocks=<yes|no> settles=<n>`, inputs to ranking, not the ranking.
 
 History lines are answers (the `(VERIFY, person)` stamp `ledger.py` parses, then the
 verdict, the channel and the revision answered), failures (`(sweep_queue): <verdict>
-failed`, never an answer) and `**Resolved YYYY-MM-DD:** <note>`. A legacy item has no
+failed`, never an answer), reopenings (`**YYYY-MM-DD (VERIFY, person):** reopened.` by a
+sweep, `**YYYY-MM-DD (sweep_queue): reopened**` when a held item's signals change; answers
+before the latest one no longer count as answered) and `**Resolved YYYY-MM-DD:** <note>`. A legacy item has no
 sub-lines; its stamps sit on its first line, and it is read as revision 1.
 """
+import hashlib
 import os
 import re
+import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -39,10 +48,15 @@ VERDICTS = ("approve", "hold", "reject")
 CHANNELS = ("tick", "sweep")
 REBUILD = "queue for rebuild:"
 SUB = "  - "
+PLUGIN_VAR = "${CLAUDE_PLUGIN_ROOT}"
+ALLOWED_SCRIPTS = ("apply_keywords", "apply_aliases", "dismiss_pairs", "record_rename", "note_record",
+                   "source_write", "memory_write", "sweep_queue")
 
 _FIELD = re.compile(r"^[ \t]+[-*+][ \t]+(rev|state|recommendation|on-approve|on-reject|signals):[ \t]*(.*?)[ \t]*$")
 _ANSWER = re.compile(r"\*\*(\d{4}-\d{2}-\d{2}) \(VERIFY, person\)(?:: held\*\* |:\*\* (approve|reject), )"
                      r"(tick|sweep) r(\d+)\.")
+_REOPEN = re.compile(r"\*\*\d{4}-\d{2}-\d{2} \((?:VERIFY, person\):\*\* reopened\.|sweep_queue\): reopened\*\*)")
+_REV = re.compile(r"(\d+)(?:\s+actions=([0-9a-f]+))?")
 _RESOLVED = re.compile(r"\*\*Resolved (\d{4}-\d{2}-\d{2})")
 _SIGNALS = re.compile(r"age=(\d+) blocks=(yes|no) settles=(\d+)")
 _TAIL_STAMP = re.compile(r"\s\*\*(?:\d{4}-\d{2}-\d{2}|Resolved)\b.*$")
@@ -50,6 +64,10 @@ _TAIL_STAMP = re.compile(r"\s\*\*(?:\d{4}-\d{2}-\d{2}|Resolved)\b.*$")
 
 class ItemError(ValueError):
     """A prepared field that does not parse; nothing was written."""
+
+
+class CommandRefused(ItemError):
+    """A command outside the one allowed form; nothing was written (exit 2)."""
 
 
 # ---- field values ----
@@ -74,12 +92,50 @@ def uncode(value):
     return inner
 
 
+def one_line(value, what):
+    """A one-line value, stripped; empty or multi-line refused."""
+    v = str(value).strip()
+    if not v or "\n" in v or "\r" in v:
+        raise CommandRefused(f"{what} must be one non-empty line: {value!r}")
+    return v
+
+
 def check_command(cmd, what):
-    """A one-line shell command, stripped; empty or multi-line refused."""
-    c = str(cmd).strip()
-    if not c or "\n" in c or "\r" in c:
-        raise ItemError(f"{what} must be one non-empty line: {cmd!r}")
+    """`cmd`, stripped, when it has the one allowed form; `CommandRefused` naming the problem otherwise.
+
+    The form is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py" <args...>` with `<name>`
+    in `ALLOWED_SCRIPTS`. Unquoted shell operators (`;`, `&&`, `|`, `>`, `(`...), any `$`
+    but the one plugin variable, and backticks are refused, so the line means the same
+    whether a shell or `shlex` reads it."""
+    c = one_line(cmd, what)
+    if "`" in c or "$" in c.replace(PLUGIN_VAR, ""):
+        raise CommandRefused(f"{what} may hold no `$` (but {PLUGIN_VAR}) and no backtick: {c!r}")
+    try:
+        lex = shlex.shlex(c, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        words = list(lex)
+        argv = shlex.split(c)
+    except ValueError as err:
+        raise CommandRefused(f"{what} does not parse ({err}): {c!r}")
+    ops = [w for w in words if w and all(ch in "();<>|&" for ch in w)]
+    if ops:
+        raise CommandRefused(f"{what} holds the shell operator {ops[0]!r}: {c!r}")
+    names = "|".join(ALLOWED_SCRIPTS)
+    if len(argv) < 2 or argv[0] != "python3" or not re.fullmatch(
+            re.escape(PLUGIN_VAR) + r"/scripts/(?:%s)\.py" % names, argv[1]):
+        raise CommandRefused(f"{what} must read `python3 \"{PLUGIN_VAR}/scripts/<name>.py\" <args...>` "
+                             f"with <name> one of {', '.join(ALLOWED_SCRIPTS)}: {c!r}")
     return c
+
+
+def command_argv(cmd, plugin_root, python=None):
+    """The argument list to run `cmd` without a shell: checked again, split with `shlex`,
+    `${CLAUDE_PLUGIN_ROOT}` replaced by `plugin_root` and `python3` by `python` when given."""
+    argv = shlex.split(check_command(cmd, "command"))
+    argv = [a.replace(PLUGIN_VAR, plugin_root) for a in argv]
+    if python:
+        argv[0] = python
+    return argv
 
 
 def parse_rebuild(value):
@@ -93,7 +149,7 @@ def parse_rebuild(value):
 
 def parse_on_approve(values):
     """(commands, rebuild) from `--on-approve` values: commands, or exactly one rebuild line."""
-    values = [check_command(v, "--on-approve") for v in values]
+    values = [one_line(v, "--on-approve") for v in values]
     rebuilds = [v for v in values if v.startswith(REBUILD)]
     if rebuilds:
         if len(values) != 1:
@@ -101,17 +157,17 @@ def parse_on_approve(values):
         return [], parse_rebuild(rebuilds[0])
     if any(v == "none" for v in values):
         raise ItemError("on-approve cannot be `none`: leave it out instead")
-    return values, None
+    return [check_command(v, "--on-approve") for v in values], None
 
 
 def parse_on_reject(values):
     """The `--on-reject` commands; `none` (alone) means no command: []."""
-    values = [check_command(v, "--on-reject") for v in values]
+    values = [one_line(v, "--on-reject") for v in values]
     if "none" in values:
         if len(values) != 1:
             raise ItemError("on-reject `none` stands alone")
         return []
-    return values
+    return [check_command(v, "--on-reject") for v in values]
 
 
 def parse_recommendation(verdict, reason):
@@ -161,6 +217,7 @@ class Item:
     def __init__(self, lines):
         self.first = lines[0]
         self.rev = None
+        self.digest = None
         self.state_line = None
         self.recommendation = None
         self.on_approve, self.rebuild = [], None
@@ -173,8 +230,9 @@ class Item:
                 self.history.append(line)
                 continue
             key, value = m.group(1), m.group(2)
-            if key == "rev" and value.isdigit():
-                self.rev = int(value)
+            rm = _REV.fullmatch(value) if key == "rev" else None
+            if rm:
+                self.rev, self.digest = int(rm.group(1)), rm.group(2)
             elif key == "state":
                 self.state_line = value
             elif key == "recommendation":
@@ -229,10 +287,33 @@ class Item:
         bits += [""] * (3 - len(bits))
         return bits[0], bits[1], bits[2].rstrip("~").strip(), tail
 
-    def answers(self):
-        """Every answer recorded on the item, oldest first: dicts of date, verdict, channel, rev."""
+    def answers(self, since_reopen=False):
+        """Every answer recorded on the item, oldest first: dicts of date, verdict, channel, rev.
+        With `since_reopen`, only those after the latest reopening (the ones that still count)."""
+        text = self.text
+        if since_reopen:
+            marks = list(_REOPEN.finditer(text))
+            text = text[marks[-1].end():] if marks else text
         return [{"date": m.group(1), "verdict": m.group(2) or "hold", "channel": m.group(3), "rev": int(m.group(4))}
-                for m in _ANSWER.finditer(self.text)]
+                for m in _ANSWER.finditer(text)]
+
+    def action_lines(self):
+        """The rendered on-approve and on-reject lines, the input of the digest."""
+        return [l for l in self.render(digest=False) if l.startswith((SUB + "on-approve:", SUB + "on-reject:"))]
+
+    def actions_digest(self):
+        """A short digest of what answering runs, as the item now reads."""
+        return hashlib.sha256("\n".join(self.action_lines()).encode("utf-8")).hexdigest()[:8]
+
+    def sealed(self):
+        """True when the stored digest matches the action lines (an item with no actions needs none)."""
+        if not self.action_lines():
+            return self.digest is None or self.digest == self.actions_digest()
+        return self.digest == self.actions_digest()
+
+    def seal(self):
+        """Store the digest of the action lines as they now are."""
+        self.digest = self.actions_digest()
 
     def summary(self):
         """How the item was settled, for "already settled: ...": the deciding answer, else the
@@ -265,15 +346,15 @@ class Item:
                 "rebuild": {"note": self.rebuild[0], "instruction": self.rebuild[1]} if self.rebuild else None,
                 "on_reject": None if self.on_reject is None else list(self.on_reject),
                 "signals": signals_dict(self.signals), "tickable": self.approve_kind() != "none",
-                "answers": self.answers(), "line": self.first}
+                "answers": self.answers(), "sealed": self.sealed(), "line": self.first}
 
     # ---- writing ----
 
-    def render(self):
+    def render(self, digest=True):
         """The entry's lines: the first line, the fields in order, then the history."""
         out = [self.first]
         if self.rev is not None:
-            out.append(f"{SUB}rev: {self.rev}")
+            out.append(f"{SUB}rev: {self.rev}" + (f" actions={self.digest}" if digest and self.digest else ""))
         if self.state_line is not None:
             out.append(f"{SUB}state: {self.state_line}")
         if self.recommendation:

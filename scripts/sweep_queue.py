@@ -11,7 +11,8 @@ held and pending-rebuild items, the System observations that are not struck, and
     python3 sweep_queue.py <vault> add --type Q|CV|MB|RM|SL --text TEXT --ask ACTION [--date YYYY-MM-DD]
             [--recommendation approve|hold|reject --reason WHY] [--on-approve CMD]... [--on-reject CMD|none]...
             [--signals "age=<days> blocks=<yes|no> settles=<n>"]
-    python3 sweep_queue.py <vault> update ID [--text] [--ask] [--recommendation] [--reason] [--on-approve]... [--on-reject]... [--signals]
+    python3 sweep_queue.py <vault> update ID [--text] [--ask] [--recommendation] [--reason] [--on-approve]... [--on-reject]... [--signals] [--date]
+    python3 sweep_queue.py <vault> reopen ID --note NOTE
     python3 sweep_queue.py <vault> answer ID approve|reject|hold --channel tick|sweep [--rev N] [--date YYYY-MM-DD] [--note NOTE]
     python3 sweep_queue.py <vault> resolve-rebuild ID --note NOTE
     python3 sweep_queue.py <vault> hold ID --note NOTE
@@ -39,16 +40,23 @@ Prepared decisions. `add` with any of `--recommendation`, `--on-approve`, `--on-
 `--signals` writes the item prepared: indented sub-lines `rev: 1`, `state: open`, the
 recommendation, one `on-approve:` line per command (or the one line `queue for rebuild:
 <note path> -- <instruction>`), `on-reject:` (a command, or `none`), `signals:`, then the
-history of answers (`_queue_items.py` gives the syntax). `update` changes what answering
-does only while the item is open and unanswered, and bumps `rev`; `--signals` alone also
-moves on a held item and leaves `rev`. A legacy item `update` touches becomes prepared.
+history of answers (`_queue_items.py` gives the syntax). A command has the one form
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py" <args...>`, `<name>` one of
+apply_keywords, apply_aliases, dismiss_pairs, record_rename, note_record, source_write,
+memory_write, sweep_queue; anything else (a shell operator, `$`, a backtick, another
+script) is refused with exit 2. `rev:` carries `actions=<digest>` of the on-approve and
+on-reject lines as written, so a hand edit is caught. `update` changes what answering does
+only while the item is open and unanswered since its latest reopening, and bumps `rev`;
+`--signals` alone also moves on a held item and leaves `rev`, and reopens a held item
+when `blocks` or `settles` changes (not `age`). `reopen` returns a held item to open (a
+sweep asking again). A legacy item `update` touches becomes prepared.
 
 `answer` is the one path a tick (`--channel tick`, with the `--rev` the briefing showed and
 the briefing's `--date`) and a sweep (`--channel sweep`) take, so both do exactly the same:
 
     state            answer      result
-    open, held       approve     on-approve commands run from the vault root, each must exit 0
-                                 (300 s each): answer recorded, resolved, moved to the archive
+    open, held       approve     on-approve commands run from the vault root without a shell, each
+                                 must exit 0 (300 s each): answer recorded, resolved, archived
     open, held       approve     a rebuild action: answer recorded, pending-rebuild (stays)
     open, held       reject      on-reject commands run (none: nothing): resolved, archived
     open             hold        answer recorded, held (stays; gates nothing)
@@ -56,6 +64,13 @@ the briefing's `--date`) and a sweep (`--channel sweep`) take, so both do exactl
     pending-rebuild  any         refused, exit 3 "already settled: <answer> (pending rebuild)"
     resolved         any         refused, exit 3 "already settled: <answer>" (archive included)
     any              --rev != N  refused, exit 3 "changed since you ticked: now rN"
+    any              hand edit   refused, exit 3 "changed since you ticked: ... edited by hand"
+
+`answer`, `update`, `reopen` and `resolve-rebuild` hold `augment_wiki/.queue.lock` (created
+exclusively, refreshed while commands run, broken when older than 60 s, removed after) from
+reading the item to writing it, so a second answer waits and then finds the item settled.
+An item that leaves the live queue while its commands run is reported with exit 3 as
+possibly answered twice.
 
 A failed command (non-zero exit or timeout) leaves the state as it was, records
 `**YYYY-MM-DD (sweep_queue): <verdict> failed** ...` on the item (not an answer) and exits 1
@@ -80,17 +95,18 @@ bullets without an id, legacy included; it never moves an open or held item. Bot
 to repeat.
 
 Importable: `Queue` (parse and render the tail), `add_item`, `update_item`, `answer_item`,
-`resolve_rebuild`, `hold_item`, `resolve_item`, `live_items`, `live_entries`,
+`reopen_item`, `resolve_rebuild`, `QueueLock`, `hold_item`, `resolve_item`, `live_items`, `live_entries`,
 `ranked_items`, `pending_rebuilds`, `run_commands`, `archive_resolved`,
 `merge_observations`, `drop_archived`, `archived_ids`. It is named `sweep_queue.py`, not
 `queue.py`, so that a script run from `scripts/` never shadows the standard library's
 `queue` module.
 
-Exit 0 on success; 1 when an id is not in the live tail, a field does not parse or a
-command failed; 2 on a usage error; 3 when the item is already settled or changed since.
+Exit 0 on success; 1 when an id is not in the live tail, a field does not parse, the
+queue is locked by a live answer, or a command failed; 2 on a usage error or a command
+outside the allowed form; 3 when the item is already settled or changed since.
 """
 import _cli
-import argparse, datetime, glob, json, os, re, signal, subprocess, sys
+import argparse, datetime, glob, json, os, re, signal, subprocess, sys, time
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
@@ -111,6 +127,10 @@ ARCHIVE_HEAD = ("# Verify queue archive\n\n"
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMMAND_TIMEOUT = 300   # seconds per on-approve / on-reject command
+LOCK_REL = os.path.join("augment_wiki", ".queue.lock")
+LOCK_STALE = 60.0       # seconds after which a lock left by a dead answer is broken
+LOCK_WAIT = 10.0        # seconds to wait for a live answer before refusing
+LOCK_BEAT = 15.0        # seconds between refreshes of a held lock while commands run
 
 _ENTRY_START = re.compile(r"(?:\d+\.|[-*+])\s|~~(?!~)")
 _RUN_START = re.compile(r"\*\*(\d{4}-\d{2}-\d{2})\b")
@@ -123,6 +143,10 @@ class QueueError(Exception):
 
 class Settled(QueueError):
     """The item is already settled, or changed since the answer was given; nothing applied. Exit 3."""
+
+
+class Refused(QueueError):
+    """A prepared command outside the allowed form; nothing was written. Exit 2."""
 
 
 class CommandFailed(QueueError):
@@ -452,8 +476,57 @@ def _prepare(item, recommendation=None, reason=None, on_approve=None, on_reject=
             item.on_reject = qi.parse_on_reject(on_reject)
         if signals is not None:
             item.signals = qi.parse_signals(signals)
+    except qi.CommandRefused as err:
+        raise Refused(str(err))
     except qi.ItemError as err:
         raise QueueError(str(err))
+
+
+class QueueLock:
+    """`augment_wiki/.queue.lock`, created exclusively, held from reading an item through
+    writing its answer, so two answers to one item cannot both apply. A lock older than
+    `LOCK_STALE` seconds is a dead holder's and is broken; a live holder refreshes it
+    (`beat`) while its commands run. Removed on exit whatever happens; never committed
+    (`sweep_close.py` refuses to stage a `*.lock`)."""
+
+    def __init__(self, vault):
+        self.path = os.path.join(vault, LOCK_REL)
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        deadline = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.path) > LOCK_STALE:
+                        os.unlink(self.path)
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.time() >= deadline:
+                    raise QueueError(f"the queue is being answered by another process ({LOCK_REL}); "
+                                     "retry, or remove it if no answer is running")
+                time.sleep(0.05)
+                continue
+            os.write(fd, f"{os.getpid()} {time.strftime('%Y-%m-%d %H:%M:%S')}\n".encode())
+            os.close(fd)
+            return self
+
+    def beat(self):
+        """Refresh the lock's time, so a long command does not make it look stale."""
+        try:
+            os.utime(self.path, None)
+        except OSError:
+            pass
+
+    def __exit__(self, *exc):
+        try:
+            os.unlink(self.path)
+        except FileNotFoundError:
+            pass
+        return False
 
 
 def add_item(vault, type_, text, ask, day=None, recommendation=None, reason=None,
@@ -473,6 +546,7 @@ def add_item(vault, type_, text, ask, day=None, recommendation=None, reason=None
     if any(f is not None for f in fields):
         _prepare(item, *fields)
         item.rev, item.state_line = 1, "open"
+        item.seal()
     sec = q.queued()
     sec.lines = [l for l in sec.lines if l.strip() != "(none)"]
     sec.trim_end()
@@ -630,34 +704,77 @@ def _locate(q, vault, item_id):
 
 
 def update_item(vault, item_id, text=None, ask=None, recommendation=None, reason=None,
-                on_approve=None, on_reject=None, signals=None):
-    """Change an item's prepared lines; return its revision afterwards.
+                on_approve=None, on_reject=None, signals=None, day=None):
+    """Change an item's prepared lines, under the queue lock; return its revision afterwards.
 
     What answering does (text, ask, recommendation, on-approve, on-reject) changes only while
-    the item is open with no answer recorded, and bumps `rev`. Signals are ranking inputs,
-    not the decision: they change on an open or held item and leave `rev` as it is. A legacy
-    item becomes prepared."""
+    the item is open with no answer recorded since its latest reopening, and bumps `rev`;
+    when its action lines were edited by hand, only an update giving both `on_approve` and
+    `on_reject` is taken (it re-seals them). Signals are ranking inputs, not the decision:
+    they change on an open or held item and leave `rev` as it is, and a held item whose
+    `blocks` or `settles` changes is reopened (age alone does not). A legacy item becomes
+    prepared."""
     decision = (text, ask, recommendation, reason, on_approve, on_reject)
     if all(v is None for v in decision + (signals,)):
         raise QueueError("update names no field to change")
-    q = Queue.read(vault)
-    sec, block = _locate(q, vault, item_id)
-    item = Item(block.lines)
-    state = item.state
-    changes_decision = any(v is not None for v in decision)
-    if changes_decision and (state != "open" or item.answers()):
-        raise Settled(f"already answered: {item.summary()}")
-    if state not in ("open", "held"):
-        raise Settled(f"already answered: {item.summary()}")
-    _prepare(item, recommendation, reason, on_approve, on_reject, signals)
-    if text is not None or ask is not None:
-        item.set_first(_clean(text, "--text") if text is not None else None,
-                       _clean(ask, "--ask") if ask is not None else None)
-    item.rev = item.current_rev + (1 if changes_decision else 0)
-    item.state_line = state
-    _replace_block(sec, block, item.render())
-    q.write(vault)
-    return item.rev
+    with QueueLock(vault):
+        q = Queue.read(vault)
+        sec, block = _locate(q, vault, item_id)
+        item = Item(block.lines)
+        state = item.state
+        changes_decision = any(v is not None for v in decision)
+        if state not in ("open", "held") or (changes_decision and (state != "open" or item.answers(since_reopen=True))):
+            raise Settled(f"already answered: {item.summary()}")
+        was_sealed = item.sealed()
+        if changes_decision and not was_sealed and (on_approve is None or on_reject is None):
+            raise Settled(f"changed by hand since r{item.current_rev}: its on-approve or on-reject lines no "
+                          "longer match what was prepared; give both --on-approve and --on-reject, or resolve it in a sweep")
+        old_signals = qi.signals_dict(item.signals)
+        _prepare(item, recommendation, reason, on_approve, on_reject, signals)
+        if text is not None or ask is not None:
+            item.set_first(_clean(text, "--text") if text is not None else None,
+                           _clean(ask, "--ask") if ask is not None else None)
+        item.rev = item.current_rev + (1 if changes_decision else 0)
+        item.state_line = state
+        new_signals = qi.signals_dict(item.signals)
+        if state == "held" and old_signals and new_signals and any(
+                old_signals[k] != new_signals[k] for k in ("blocks", "settles")):
+            change = " ".join(f"{k}={old_signals[k]}->{new_signals[k]}" for k in ("blocks", "settles")
+                              if old_signals[k] != new_signals[k])
+            item.record(f"**{_today(day).isoformat()} (sweep_queue): reopened** signals changed: {change}", state="open")
+        if was_sealed or (on_approve is not None and on_reject is not None):
+            item.seal()
+        _replace_block(sec, block, item.render())
+        q.write(vault)
+        return item.rev
+
+
+def reopen_item(vault, item_id, note, day=None):
+    """Return a held item to open (a sweep's decision to ask again), under the queue lock.
+
+    Records `**YYYY-MM-DD (VERIFY, person):** reopened. <note>`; answers before it no longer
+    count, so the item can be prepared again and re-enters the ranking. Refused for any
+    other state."""
+    note = _clean(note, "--note")
+    with QueueLock(vault):
+        q = Queue.read(vault)
+        sec, block = _locate(q, vault, item_id)
+        item = Item(block.lines)
+        state = item.state
+        if state in ("resolved", "pending-rebuild"):
+            raise Settled(f"already settled: {item.summary()}")
+        if state != "held":
+            raise QueueError(f"{item_id} is {state}, not held: only a held item reopens")
+        stamp = f"{ledger.note_stamp(_today(day))} reopened. {note}"
+        if item.prepared:
+            item.record(stamp, state="open")
+            _replace_block(sec, block, item.render())
+        else:
+            nb = Block("entry", list(block.lines))
+            _append_to_entry(nb, stamp)
+            _replace_block(sec, block, nb.lines)
+        q.write(vault)
+        return f"{item_id} reopened"
 
 
 def _tail(output, lines=5, width=300):
@@ -669,34 +786,51 @@ def _tail(output, lines=5, width=300):
     return out if len(out) <= width else "..." + out[-(width - 3):]
 
 
-def run_commands(vault, commands, timeout=COMMAND_TIMEOUT, log=None):
-    """Run `commands` in order through the shell from the vault root; stop at the first failure.
+def _plugin_root():
+    """The plugin a prepared command names: `CLAUDE_PLUGIN_ROOT` when set, else this one."""
+    return os.environ.get("CLAUDE_PLUGIN_ROOT") or PLUGIN_ROOT
 
-    Returns None when every command exited 0, else (command, how, last lines), `how` being
-    `exited N` or `timed out after T s`. `CLAUDE_PLUGIN_ROOT` is set to this plugin when the
-    environment has none, so a prepared command can name the plugin's scripts by it.
-    `log(text)`, when given, receives each command and its output."""
+
+def run_commands(vault, commands, timeout=COMMAND_TIMEOUT, log=None, lock=None, plugin_root=None):
+    """Run prepared `commands` in order from the vault root, without a shell; stop at the first failure.
+
+    Each is checked and split by `_queue_items.command_argv` (the allowed form only),
+    `${CLAUDE_PLUGIN_ROOT}` replaced by `plugin_root` (default: the environment's, else this
+    plugin) and `python3` by the running interpreter. Returns None when every command exited
+    0, else (command, how, last lines), `how` being `exited N`, `timed out after T s` or
+    `refused: ...`. `log(text)` receives each command and its output; `lock.beat()` is
+    called while a command runs."""
+    root = plugin_root or _plugin_root()
     env = dict(os.environ)
-    env.setdefault("CLAUDE_PLUGIN_ROOT", PLUGIN_ROOT)
+    env.setdefault("CLAUDE_PLUGIN_ROOT", root)
     posix = os.name == "posix"
     for cmd in commands:
+        try:
+            argv = qi.command_argv(cmd, root, sys.executable)
+        except qi.CommandRefused as err:
+            return cmd, f"refused: {err}", ""
         if log:
             log(f"$ {cmd}")
-        p = subprocess.Popen(cmd, shell=True, cwd=vault, env=env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, errors="replace",
-                             start_new_session=posix)
-        try:
-            out, _ = p.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            if posix:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except OSError:
-                    pass
-            else:
-                p.kill()
-            out, _ = p.communicate()
-            return cmd, f"timed out after {timeout} s", _tail(out)
+        p = subprocess.Popen(argv, cwd=vault, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace", start_new_session=posix)
+        deadline, out = time.time() + timeout, None
+        while out is None:
+            if lock:
+                lock.beat()
+            try:
+                out, _ = p.communicate(timeout=max(0.01, min(LOCK_BEAT, deadline - time.time())))
+            except subprocess.TimeoutExpired:
+                if time.time() < deadline:
+                    continue
+                if posix:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                else:
+                    p.kill()
+                out, _ = p.communicate()
+                return cmd, f"timed out after {timeout} s", _tail(out)
         if log and out and out.strip():
             log(out.rstrip("\n"))
         if p.returncode != 0:
@@ -708,90 +842,104 @@ def answer_item(vault, item_id, verdict, channel, rev=None, day=None, note=None,
                 timeout=COMMAND_TIMEOUT, log=None):
     """Answer an item approve, reject or hold: the one path ticks and sweeps share. Returns a line.
 
-    Refused with `Settled` when the item is resolved or pending-rebuild, when a hold meets
-    a held item, or when `rev` is given and is not the item's revision. Hold records the
-    answer and leaves the item held. Approve runs `on-approve` (or, for a rebuild action,
-    leaves the item pending-rebuild); reject runs `on-reject` (none: nothing to run). When
-    every command exits 0 the answer is recorded and the item moves to the archive; when one
-    fails, the failure is recorded on the item, its state is unchanged and `CommandFailed`
-    is raised. Commands come only from the item as the queue holds it."""
+    The whole answer, from reading the item to writing it, runs under the queue lock, so a
+    second answer to the same item waits and then finds it settled. Refused with `Settled`
+    when the item is resolved or pending-rebuild, when a hold meets a held item, when `rev`
+    is given and is not the item's revision, or when its action lines were edited by hand
+    (the digest beside `rev` no longer matches). Hold records the answer and leaves the item
+    held. Approve runs `on-approve` (or, for a rebuild action, leaves the item
+    pending-rebuild); reject runs `on-reject` (none: nothing to run). When every command
+    exits 0 the answer is recorded and the item moves to the archive; when one fails, the
+    failure is recorded on the item, its state is unchanged and `CommandFailed` is raised.
+    Commands come only from the item as the queue holds it."""
     if verdict not in qi.VERDICTS:
         raise QueueError(f"the answer must be one of {', '.join(qi.VERDICTS)}")
     if channel not in qi.CHANNELS:
         raise QueueError(f"--channel must be one of {', '.join(qi.CHANNELS)}")
     note = _clean(note, "--note") if note and str(note).strip() else ""
     day = _today(day)
-    q = Queue.read(vault)
-    sec, block = _locate(q, vault, item_id)
-    item = Item(block.lines)
-    state = item.state
-    if state in ("resolved", "pending-rebuild") or (verdict == "hold" and state == "held"):
-        raise Settled(f"already settled: {item.summary()}")
-    if rev is not None and rev != item.current_rev:
-        raise Settled(f"changed since you ticked: now r{item.current_rev}")
-    r = item.current_rev
-    stamp = qi.answer_stamp(day, verdict, channel, r, note)
-    if verdict == "hold" or (verdict == "approve" and item.rebuild):
-        new_state = "held" if verdict == "hold" else "pending-rebuild"
-        if item.prepared:
-            item.record(stamp, state=new_state)
+    with QueueLock(vault) as lock:
+        q = Queue.read(vault)
+        sec, block = _locate(q, vault, item_id)
+        item = Item(block.lines)
+        state = item.state
+        if state in ("resolved", "pending-rebuild") or (verdict == "hold" and state == "held"):
+            raise Settled(f"already settled: {item.summary()}")
+        if rev is not None and rev != item.current_rev:
+            raise Settled(f"changed since you ticked: now r{item.current_rev}")
+        if not item.sealed():
+            raise Settled(f"changed since you ticked: r{item.current_rev}'s on-approve or on-reject lines were "
+                          "edited by hand; nothing ran (re-prepare them with update, or resolve it in a sweep)")
+        r = item.current_rev
+        stamp = qi.answer_stamp(day, verdict, channel, r, note)
+        if verdict == "hold" or (verdict == "approve" and item.rebuild):
+            new_state = "held" if verdict == "hold" else "pending-rebuild"
+            if item.prepared:
+                item.record(stamp, state=new_state)
+                _replace_block(sec, block, item.render())
+            else:
+                nb = Block("entry", list(block.lines))
+                _append_to_entry(nb, stamp)
+                _replace_block(sec, block, nb.lines)
+            q.write(vault)
+            if new_state == "held":
+                return f"{item_id} held ({channel} r{r})"
+            return f"{item_id} approved ({channel} r{r}): pending rebuild of {item.rebuild[0]}"
+        if verdict == "approve":
+            if not item.on_approve:
+                raise QueueError(f"{item_id} has no prepared on-approve, so it cannot be approved here: "
+                                 f"answer it in a sweep, do the work, then `resolve {item_id} --note`")
+            commands = item.on_approve
+        else:
+            commands = item.on_reject or []
+        for cmd in commands:
+            try:
+                qi.check_command(cmd, "command")
+            except qi.CommandRefused as err:
+                raise QueueError(f"{item_id}: {err}; nothing ran (re-prepare it with update)")
+        failure = run_commands(vault, commands, timeout, log, lock) if commands else None
+        if commands:                               # a command may have written the queue: read it again
+            q = Queue.read(vault)
+            hit = q.find(item_id)
+            if not hit:
+                raise Settled(f"{item_id} left the live queue while its commands ran: it may have been answered "
+                              f"twice (its commands ran); no answer recorded, check {ARCHIVE_REL}")
+            sec, block = hit
+            item = Item(block.lines)
+        if failure:
+            cmd, how, tail = failure
+            item.record(qi.failure_stamp(day, verdict, channel, r, cmd, how, tail))
             _replace_block(sec, block, item.render())
+            q.write(vault)
+            msg = f"{item_id} {verdict} failed: `{cmd}` {how}; the item stays {state}"
+            raise CommandFailed(msg + (f"\n{tail}" if tail else ""))
+        if item.prepared:
+            item.record(stamp, state="resolved")
+            lines = item.render()
         else:
             nb = Block("entry", list(block.lines))
-            _append_to_entry(nb, stamp)
-            _replace_block(sec, block, nb.lines)
-        q.write(vault)
-        if new_state == "held":
-            return f"{item_id} held ({channel} r{r})"
-        return f"{item_id} approved ({channel} r{r}): pending rebuild of {item.rebuild[0]}"
-    if verdict == "approve":
-        if not item.on_approve:
-            raise QueueError(f"{item_id} has no prepared on-approve, so it cannot be approved here: "
-                             f"answer it in a sweep, do the work, then `resolve {item_id} --note`")
-        commands = item.on_approve
-    else:
-        commands = item.on_reject or []
-    failure = run_commands(vault, commands, timeout, log) if commands else None
-    if commands:                                   # a command may have written the queue: read it again
-        q = Queue.read(vault)
-        hit = q.find(item_id)
-        if not hit:
-            raise QueueError(f"{item_id} left the live queue while its commands ran; no answer recorded")
-        sec, block = hit
-        item = Item(block.lines)
-    if failure:
-        cmd, how, tail = failure
-        item.record(qi.failure_stamp(day, verdict, channel, r, cmd, how, tail))
-        _replace_block(sec, block, item.render())
-        q.write(vault)
-        msg = f"{item_id} {verdict} failed: `{cmd}` {how}; the item stays {state}"
-        raise CommandFailed(msg + (f"\n{tail}" if tail else ""))
-    if item.prepared:
-        item.record(stamp, state="resolved")
-        lines = item.render()
-    else:
-        nb = Block("entry", list(block.lines))
-        done = {"approve": "approved", "reject": "rejected"}[verdict]
-        _append_to_entry(nb, f"{stamp} **Resolved {day.isoformat()}:** {done}")
-        lines = nb.lines
-    _archive_block(q, vault, sec, block, lines)
-    return f"{item_id} {verdict} applied ({channel} r{r}): resolved, moved to {ARCHIVE_REL}"
+            done = {"approve": "approved", "reject": "rejected"}[verdict]
+            _append_to_entry(nb, f"{stamp} **Resolved {day.isoformat()}:** {done}")
+            lines = nb.lines
+        _archive_block(q, vault, sec, block, lines)
+        return f"{item_id} {verdict} applied ({channel} r{r}): resolved, moved to {ARCHIVE_REL}"
 
 
 def resolve_rebuild(vault, item_id, note, day=None):
-    """Resolve an item the rebuild phase has done: from pending-rebuild to the archive."""
+    """Resolve an item the rebuild phase has done, under the queue lock: from pending-rebuild to the archive."""
     note = _clean(note, "--note")
-    q = Queue.read(vault)
-    sec, block = _locate(q, vault, item_id)
-    item = Item(block.lines)
-    state = item.state
-    if state == "resolved":
-        raise Settled(f"already settled: {item.summary()}")
-    if state != "pending-rebuild":
-        raise QueueError(f"{item_id} is {state}, not pending-rebuild")
-    item.record(f"**Resolved {_today(day).isoformat()}:** {note}", state="resolved")
-    _archive_block(q, vault, sec, block, item.render())
-    return f"{item_id} rebuilt: resolved, moved to {ARCHIVE_REL}"
+    with QueueLock(vault):
+        q = Queue.read(vault)
+        sec, block = _locate(q, vault, item_id)
+        item = Item(block.lines)
+        state = item.state
+        if state == "resolved":
+            raise Settled(f"already settled: {item.summary()}")
+        if state != "pending-rebuild":
+            raise QueueError(f"{item_id} is {state}, not pending-rebuild")
+        item.record(f"**Resolved {_today(day).isoformat()}:** {note}", state="resolved")
+        _archive_block(q, vault, sec, block, item.render())
+        return f"{item_id} rebuilt: resolved, moved to {ARCHIVE_REL}"
 
 
 def archive_resolved(vault, all_resolved=False):
@@ -922,6 +1070,7 @@ def main(argv=None):
     u = sub.add_parser("update")
     u.add_argument("id")
     _prepared_args(u, False)
+    u.add_argument("--date")
     an = sub.add_parser("answer")
     an.add_argument("id")
     an.add_argument("verdict", choices=qi.VERDICTS)
@@ -929,7 +1078,7 @@ def main(argv=None):
     an.add_argument("--rev", type=int)
     an.add_argument("--note")
     an.add_argument("--date")
-    for name in ("hold", "resolve", "resolve-rebuild"):
+    for name in ("hold", "reopen", "resolve", "resolve-rebuild"):
         h = sub.add_parser(name)
         h.add_argument("id", nargs="?" if name == "resolve" else None)
         h.add_argument("--note", required=True)
@@ -961,12 +1110,14 @@ def main(argv=None):
         if args.cmd == "add":
             print(add_item(args.vault, args.type_, args.text, args.ask, day, **_fields(args)))
         elif args.cmd == "update":
-            rev = update_item(args.vault, args.id, args.text, args.ask, **_fields(args))
+            rev = update_item(args.vault, args.id, args.text, args.ask, day=day, **_fields(args))
             print(f"{args.id} now r{rev}")
         elif args.cmd == "answer":
             print(answer_item(args.vault, args.id, args.verdict, args.channel, args.rev, day, args.note, log=print))
         elif args.cmd == "hold":
             print(hold_item(args.vault, args.id, args.note, day))
+        elif args.cmd == "reopen":
+            print(reopen_item(args.vault, args.id, args.note, day))
         elif args.cmd == "resolve-rebuild":
             print(resolve_rebuild(args.vault, args.id, args.note, day))
         elif args.cmd == "resolve" and args.observation is not None:
@@ -998,6 +1149,9 @@ def main(argv=None):
     except Settled as err:
         print(f"sweep_queue.py: {err}", file=sys.stderr)
         sys.exit(3)
+    except Refused as err:
+        print(f"sweep_queue.py: {err}", file=sys.stderr)
+        sys.exit(2)
     except QueueError as err:
         print(f"sweep_queue.py: {err}", file=sys.stderr)
         sys.exit(1)
