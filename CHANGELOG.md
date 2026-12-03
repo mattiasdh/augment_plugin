@@ -2,6 +2,12 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-03 Rev. A
+
+### Change
+
+**2026-12-03: the writing and cognition rules defer to an installed house style and catch more patterns.** A house style's typography and language cards override a language's own conventions for numbers, units, quotation marks and regional variant, and its protected constructions and borrowings override Clarity, Restraint and the translate-borrowings rule; prescribed tender and regulatory structure is apparatus; a negation frame is rephrased as the positive claim; the cut list adds stacked hedges, rhetorical questions, symmetric triads, manufactured fragments, template repetition and hollow copulas; weight pointers join the counterfeit cleft in the rule and in `conformance.py`'s advisory; SWOT is offered, not forced; the person's own note is a record of their position, a figure's stated reliability is part of it, a regulatory threshold or deadline is quoted or reported missing, a content-carrying scaffold question is the substance, and a failed freshness update is disclosed; `release_check.py` also flags an unpaired en dash, a hyphen spaced as a dash, a plain space between number and unit, and, in a document marked French, a missing space before `; : ? !`.
+
 ## v2026-12-03
 
 ### New

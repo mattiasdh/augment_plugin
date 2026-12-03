@@ -16,7 +16,7 @@ Read `rules/freshness.md` and run the check before retrieving. A clone behind th
 - **Nothing unsourced.** In retrieve mode the results are notes, not paraphrases of notes. In synthesise mode every claim traces to a note and through it to a source, or is marked as coming from outside the vault.
 - **Calibrate, never launder confidence.** Stale or flagged inputs make an unreliable answer, so say so and state the confidence with its basis.
 - **Multi-sided; steelman the under-challenged.** Surface the tensions the vault holds, and where a bearing position is under-argued add its strongest counter at honest weight. Do not pick a side for the person.
-- **SWOT the forward-looking.** Where the question is forward-looking or fast-moving, close with a labelled SWOT: genuine upside and its conditions against the obstacles, scenario-based and never manufactured.
+- **SWOT the forward-looking.** Where the question is forward-looking or fast-moving, offer a labelled SWOT; do not force one. It weighs genuine upside and its conditions against the obstacles, scenario-based and never manufactured.
 - **Inform, do not obstruct.** This operation stays frictionless. The effortful challenge belongs to `discuss`, which the person opts into.
 
 ## Retrieval

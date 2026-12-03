@@ -29,7 +29,8 @@ class firing on every note cannot bury the rest; findings are never collapsed.
   - own working papers (advisory): a model-drafted source citing the practice's
     own notes as if they licensed a judgment (WRITE_FLOW §3)
   - counterfeit cleft (advisory): a cleft whose focus may be an anaphor rather
-    than a new term, so it restates instead of contrasting (WRITE_FLOW §3)
+    than a new term, so it restates instead of contrasting, or a weight pointer
+    ("Voilà le vrai sujet", "Dat is de kern") doing the same without a cleft (WRITE_FLOW §3)
   - metadiscourse (advisory): a model-drafted source whose body names the artefact
     ("ce dossier", "la présentation") instead of its subject, WRITE_FLOW §3
   - WRITE_FLOW section reference (advisory): a `WRITE_FLOW §N` pointing at a
@@ -112,9 +113,27 @@ CLEFT = re.compile(
     # English clefts always focus an anaphor ("that is what…"), so the focus test
     # alone cannot separate them; a second anaphor after the wh-word is what marks
     # a genuine restatement. "and that is what makes a column scannable" adds a
-    # mechanism and clears; "and that is what this shows" adds nothing and fires.
+    # mechanism and clears this check (the read-back still cuts it as a hollow
+    # copula); "and that is what this shows" adds nothing and fires.
     r"\b(?:and\s+)?(?:that|this)\s+is\s+(?:exactly\s+)?(?:what|why)\s+(?:this|that|it)\b|"
-    r"\bwhich\s+is\s+(?:exactly\s+)?what\s+(?:this|that|it)\b"
+    r"\bwhich\s+is\s+(?:exactly\s+)?what\s+(?:this|that|it)\b|"
+    # Weight pointers (WRITE_FLOW §3): the same fault without the cleft, a short
+    # sentence pointing at the previous one and naming its place in the argument.
+    # Most carry no copula, so the cleft alternatives above cannot see them. The
+    # metalinguistic noun is what separates "Dat is de kern." from "Dit is de kern
+    # van het gebouw", so the copula forms must end the sentence on that noun.
+    r"\bvoilà\s+(?:[\w'’]+\s+){0,2}?(?:l['’])?(?:sujet|problème|difficulté|enjeu|nœud|essentiel)\b|"
+    r"(?<![\w-])là\s+est\s+(?:tout(?:e)?\s+)?(?:le|la|l['’])|"
+    r"\btout\s+est\s+là\b|"
+    r"\bc['’]est\s+(?:là\s+)?tout\s+le\s+(?:problème|sujet|enjeu)\b|"
+    r"(?:^|(?<=[.!?]\s))(?:dat|dit)\s+is\s+(?:precies\s+|nu\s+juist\s+)?(?:de|het)\s+"
+    r"(?:kern|punt|probleem|essentie|crux|knelpunt)(?=\s*(?:[.!?;:]|$))|"
+    r"\bdaar\s+(?:zit|ligt)\s+(?:nu\s+juist\s+|precies\s+)?(?:het|de)\s+"
+    r"(?:probleem|punt|kern|crux|knelpunt|moeilijkheid)\b|"
+    r"\bdaar\s+draait\s+het\s+(?:allemaal\s+)?om\b|"
+    r"\bhere['’]?s\s+the\s+thing\b|"
+    r"(?:^|(?<=[.!?]\s))(?:that['’]s|that\s+is|this\s+is)\s+(?:exactly\s+|precisely\s+)?the\s+(?:whole\s+|real\s+)?"
+    r"(?:point|thing|problem|crux|issue)(?=\s*(?:[.!?;:]|$))"
     r")", re.I)
 
 ACTOR_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")   # OKF `<producer>/<version>` (§6)
@@ -518,7 +537,7 @@ def main():
                 f"({', '.join(sorted(papers))}), WRITE_FLOW §3: {p_}")
         if clefts:
             advisories.append(
-                f"counterfeit cleft, check the focus is a new term and not an "
+                f"counterfeit cleft or weight pointer, check the focus is a new term and not an "
                 f"anaphor ({', '.join(sorted(clefts))}), WRITE_FLOW §3: {p_}")
 
     # index/source status divergence: a source the index calls #processed must carry

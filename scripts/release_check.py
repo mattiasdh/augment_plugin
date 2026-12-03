@@ -18,9 +18,16 @@ Three checks, all deterministic:
      note: nothing rebuilds it, so it stays dead.
   3. Typography swept, the same rules `conformance.py` enforces on the wiki
      (WRITE_FLOW §2), re-run here because a source note is outside the set
-     `conformance.py` walks and would otherwise never be checked.
+     `conformance.py` walks and would otherwise never be checked: em dash, middle
+     dot, an unpaired en dash (ranges kept), a hyphen spaced as a dash (compounds,
+     ranges and norm references kept), a plain space where a non-breaking one
+     should join a number to its unit, and, only in a document whose frontmatter
+     marks it French (`lang:` or `language:` starting `fr`), a missing space
+     before `; : ? !`. Without a marker the French check is skipped, never guessed.
+     Table rows are skipped by the dash checks, as in `conformance.py`; fenced
+     code, inline code and wikilink targets by all of them.
 
-Not checked, because a script cannot: grammar, per-language punctuation
+Not checked, because a script cannot: grammar, the other per-language punctuation
 conventions, whether numbers and dates hold one convention, whether acronyms are
 expanded once. Those stay a reading job, and so does everything in §3.
 
@@ -47,6 +54,27 @@ FOOTNOTE_USE = re.compile(r"\[\^([^\]]+)\](?!:)")
 WIKILINK = re.compile(r"\[\[([^\]|#]+)")
 EM_DASH = re.compile(r"[—]")
 MIDDLE_DOT = re.compile(r"[·•]")
+RANGE_EN = re.compile(r"\d\s*\u2013\s*\d")
+# A hyphen with a space either side, between two words, is a dash in disguise. A
+# list marker (only space before it) and a table cell's `| - |` are not; a numeric
+# range `10 - 20` is kept as a range. Compounds and norm references (`NBN EN
+# 1991-1-4`) carry no spaces and never match.
+SPACED_HYPHEN = re.compile(r"(?<=[^\s|])[ \u00a0]-[ \u00a0](?=\S)")
+NUM_RANGE_HYPHEN = re.compile(r"\d[ \u00a0]-[ \u00a0]\d")
+# A number and its unit joined by a plain space, where a non-breaking one keeps
+# them on one line. Single-letter units other than m and h are left out: `2 l'`,
+# `3 s` and `a 4 t` are prose far more often than quantities.
+UNIT_SPACE = re.compile(
+    r"(?<![\w.,])\d+(?:[.,]\d+)* "
+    r"(?:m²|m³|m2|m3|mm|cm|km|m|ha|kg|kN|kPa|MPa|Pa|kWh|MWh|Wh|kW|W/m²K|W/mK|W|°C|dB|h|%|€)"
+    r"(?![\w²³'’])")
+# French puts a space before the high punctuation. Matched only where the mark is
+# followed by a space or the line end, so `https://`, `14:30` and `![` never fire.
+FR_HIGH_PUNCT = re.compile(r"(?<=[^\s\u00a0\u202f;:?!])[;:?!](?=\s|$)")
+LANG_MARKER = re.compile(r"(?m)^(?:lang|language):\s*[\"']?([A-Za-z]{2})")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_INLINE = re.compile(r"`[^`]*`")
+_LINK_TARGET = re.compile(r"\[\[[^\]]*\]\]|\]\([^)]*\)")
 
 
 def find_vault(paths):
@@ -102,6 +130,44 @@ def body_lines(text):
     return [l for l in lines if not l.lstrip().startswith(">")]
 
 
+def doc_language(text):
+    """The language the frontmatter declares (`lang:` or `language:`), or None."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            m = LANG_MARKER.search("\n".join(lines[1:i]))
+            return m.group(1).lower() if m else None
+    return None
+
+
+def typography(lines, lang=None):
+    """The WRITE_FLOW §2 sweep beyond em dash and middle dot, one finding per line
+    and kind. Fenced code is skipped, inline code and link targets blanked: they
+    quote syntax or a filename rather than being prose."""
+    out, fenced = [], False
+    for i, raw in enumerate(lines, 1):
+        if _FENCE.match(raw):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        line = _LINK_TARGET.sub(" ", _INLINE.sub(" ", raw))
+        table = line.lstrip().startswith("|")
+        if not table:
+            if RANGE_EN.sub(" ", line).count("\u2013") % 2:
+                out.append(f"line {i}: unpaired en dash (WRITE_FLOW §2)")
+            if SPACED_HYPHEN.search(NUM_RANGE_HYPHEN.sub(" ", line)):
+                out.append(f"line {i}: hyphen spaced as a dash (WRITE_FLOW §2)")
+        if UNIT_SPACE.search(line):
+            out.append(f"line {i}: plain space between number and unit, use a non-breaking one (WRITE_FLOW §2)")
+        # A footnote definition's `[^n]:` is Markdown syntax, not French punctuation.
+        if lang == "fr" and FR_HIGH_PUNCT.search(re.sub(r"^\s*\[\^[^\]]+\]:", " ", line)):
+            out.append(f"line {i}: no space before ; : ? ! in a French document (WRITE_FLOW §4)")
+    return out
+
+
 def check(path, names):
     findings = []
     with open(path, encoding="utf-8") as fh:
@@ -127,6 +193,7 @@ def check(path, names):
             findings.append(f"line {i}: em dash (WRITE_FLOW §2)")
         if MIDDLE_DOT.search(line):
             findings.append(f"line {i}: middle dot (WRITE_FLOW §2)")
+    findings += typography(body_lines(text), doc_language(text))
 
     return findings
 
