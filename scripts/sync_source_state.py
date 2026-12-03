@@ -15,13 +15,16 @@ What the script does to the `augment:` line already there:
   - consistent with the index (same tags, whatever the quoting): left byte for byte;
   - `#processed #linked` / `#processed #unlinked` but the wrong one: corrected;
   - any other status (`#excluded`, `#to-process`, ...): the person's declaration, never
-    overwritten. Printed as `CONFLICT <path> augment: <value> vs index processed`, the
-    file is left whole and counted unchanged, for the sweep to settle.
+    overwritten. Printed as `CONFLICT <path> augment: <value> vs index processed`, for the
+    sweep to settle; the `wiki:` line is still mirrored from the index.
 Sources the index records as `excluded`, `renamed` or `deleted` are never opened.
 
 Idempotent and mechanical: run it after compaction. Only the frontmatter is touched. A
 bare-form file (declaration lines with no `---` block) is given a block, which the v2 hash
-does not see; each file's newline convention and a leading BOM are kept. Every write is
+does not see; each file's newline convention and a leading BOM are kept. A file whose first
+line carries a BOM before body text (not before a fence or declaration line) is refused as
+`REFUSED <path> BOM on body line`, written nowhere and counted unchanged: a block cannot be
+put above it without a stray U+FEFF landing before its heading. Every write is
 checked against the content hash before and after, and a file whose hash would move is left
 untouched and reported (exit 1), since that would be a body edit, which this script must
 never make.
@@ -70,18 +73,24 @@ def rewrite_state(raw, aug, desired):
     """(new raw, conflict): `raw` with `augment:` set to `aug` and `wiki:` to `desired`.
 
     `desired` is a full `wiki: [...]` line or None (removes the line). On a conflict (an
-    augment line carrying a status other than the two processed forms) `raw` comes back
-    whole and `conflict` is that line's value, else None. The body is never touched.
+    augment line carrying a status other than the two processed forms) that line is kept
+    byte for byte, `wiki:` is still mirrored, and `conflict` is the line's value, else None.
+    Raises ValueError when a BOM leads a body line, since no block can go above it cleanly.
+    The body is never touched.
     """
     trailing = raw.endswith(b"\n")
     lines = raw.split(b"\n")
     if trailing:
         lines = lines[:-1]
-    # A BOM leads the file. When it sits on a fence or declaration line it moves out of the
-    # line (it would corrupt the key); on a body line it must stay there, or the hash moves.
+    # A BOM leads the file. On a fence or declaration line it moves out of the line (it
+    # would corrupt the key) and back to the file start; on a body line there is no clean
+    # place for it (taking it off moves the hash, leaving it strands it before the heading).
     bom = bool(lines) and lines[0].startswith(_BOM)
-    if bom and (lines[0][3:].rstrip(b"\r") == b"---" or _DECL.match(lines[0][3:])):
-        lines[0] = lines[0][3:]
+    if bom:
+        if lines[0][3:].rstrip(b"\r") == b"---" or _DECL.match(lines[0][3:]):
+            lines[0] = lines[0][3:]
+        else:
+            raise ValueError("BOM on body line")
 
     close = None
     if lines and lines[0].rstrip(b"\r") == b"---":
@@ -104,6 +113,7 @@ def rewrite_state(raw, aug, desired):
     new_aug = f'augment: "{aug}"'.encode("utf-8") + cr
     new_wiki = desired + cr if desired is not None else None
 
+    conflict = None
     if a is None:
         block.insert(0, new_aug)
         a = 0
@@ -114,7 +124,7 @@ def rewrite_state(raw, aug, desired):
         elif len(have) == 2 and have[0] == "#processed" and have[1] in _LINKAGE:
             block[a] = f'augment: "{aug}"'.encode("utf-8") + (b"\r" if block[a].endswith(b"\r") else b"")
         else:
-            return raw, block[a][len(b"augment:"):].rstrip(b"\r").decode("utf-8", "replace").strip()
+            conflict = block[a][len(b"augment:"):].rstrip(b"\r").decode("utf-8", "replace").strip()
     w = next((k for k, l in enumerate(block) if _WIKI.match(l)), None)
     if new_wiki is None:
         if w is not None:
@@ -132,13 +142,14 @@ def rewrite_state(raw, aug, desired):
     out = b"\n".join(new) + (b"\n" if trailing else b"")
     if bom:
         out = _BOM + out
-    return (raw if out == raw else out), None
+    return (raw if out == raw else out), conflict
 
 
 def sync(vault, dry_run=False):
     """Bring every processed source's `augment:` and `wiki:` lines in step; (written, unchanged).
 
-    Prints one line per CONFLICT and per file refused for moving the content hash.
+    Prints one line per CONFLICT, per file refused for a BOM on its first body line, and
+    per file refused for moving the content hash.
     `sync.refused` holds the refused ids of the last call.
     """
     idx = [json.loads(l) for l in open(os.path.join(vault, "augment_wiki/index.jsonl"),
@@ -154,11 +165,14 @@ def sync(vault, dry_run=False):
             continue
         raw = open(p, "rb").read()
         produced = e.get("produced") or []
-        out, conflict = rewrite_state(raw, augment_value(produced), wiki_line(produced))
-        if conflict is not None:
-            print(f"CONFLICT {i} augment: {conflict} vs index processed")
+        try:
+            out, conflict = rewrite_state(raw, augment_value(produced), wiki_line(produced))
+        except ValueError as err:
+            print(f"REFUSED {i} {err}")
             unchanged += 1
             continue
+        if conflict is not None:
+            print(f"CONFLICT {i} augment: {conflict} vs index processed")
         if out == raw:
             unchanged += 1
             continue

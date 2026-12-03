@@ -74,7 +74,7 @@ def test_stale_linkage_corrected_and_wiki_removed(tmp_vault):
 
 
 def test_hash_unchanged(tmp_vault):
-    for raw in (BODY, b"---\ntitle: x\n---\n" + BODY, BOM + BODY, BOM + b'augment: "#processed #unlinked"\n' + BODY,
+    for raw in (BODY, b"---\ntitle: x\n---\n" + BODY, BOM + b'augment: "#processed #unlinked"\n' + BODY,
                 b'augment: "#processed #unlinked"\r\n\r\n# T\r\nbody\r\n'):
         put(tmp_vault, raw)
         before = content_hash_bytes(raw)
@@ -102,13 +102,12 @@ def test_bare_crlf_bom_file_keeps_both(tmp_vault):
     assert content_hash_bytes(out) == content_hash_bytes(raw)
 
 
-def test_bom_on_title_line_stays_and_file_still_starts_with_bom(tmp_vault):
+def test_bom_on_body_line_refused(tmp_vault, capsys):
     raw = BOM + b"# T\r\nbody\r\n"
     put(tmp_vault, raw)
-    sync_source_state.sync(str(tmp_vault))
-    out = get(tmp_vault)
-    assert out.startswith(BOM + b"---\r\n") and out.endswith(raw)
-    assert content_hash_bytes(out) == content_hash_bytes(raw)
+    assert sync_source_state.sync(str(tmp_vault)) == (0, 1)
+    assert get(tmp_vault) == raw
+    assert f"REFUSED {SOURCE_ID} BOM on body line" in capsys.readouterr().out
 
 
 def test_idempotent(tmp_vault):
@@ -128,12 +127,22 @@ def test_consistent_line_left_byte_identical(tmp_vault):
 
 
 @pytest.mark.parametrize("status", ["#excluded", "#to-process"])
-def test_person_status_is_a_conflict_not_overwritten(tmp_vault, capsys, status):
+def test_person_status_is_a_conflict_not_overwritten_but_wiki_mirrored(tmp_vault, capsys, status):
     raw = f'---\naugment: "{status}"\n---\n'.encode() + BODY
+    put(tmp_vault, raw)
+    assert sync_source_state.sync(str(tmp_vault)) == (1, 0)
+    assert get(tmp_vault) == (f'---\naugment: "{status}"\n'.encode()
+                              + b'wiki: ["[[sample-concept]]"]\n---\n' + BODY)
+    assert f'CONFLICT {SOURCE_ID} augment: "{status}" vs index processed' in capsys.readouterr().out
+    assert sync_source_state.sync(str(tmp_vault)) == (0, 1)   # conflict persists, nothing to write
+
+
+def test_conflict_with_wiki_already_mirrored_is_unchanged(tmp_vault, capsys):
+    raw = b'---\naugment: "#excluded"\nwiki: ["[[sample-concept]]"]\n---\n' + BODY
     put(tmp_vault, raw)
     assert sync_source_state.sync(str(tmp_vault)) == (0, 1)
     assert get(tmp_vault) == raw
-    assert f'CONFLICT {SOURCE_ID} augment: "{status}" vs index processed' in capsys.readouterr().out
+    assert "CONFLICT" in capsys.readouterr().out
 
 
 def test_other_statuses_not_touched(tmp_vault):
