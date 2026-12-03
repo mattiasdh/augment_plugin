@@ -105,3 +105,14 @@ def test_real_ledger_replay(tmp_vault):
     shutil.copy(os.environ["AUGMENT_TEST_LEDGER"], hist(tmp_vault))
     r = run(tmp_vault)
     assert r.returncode == 0, r.stderr
+
+
+def test_promotion_lines_are_not_projected(tmp_vault):
+    promo = {"id": "promotion:aa_memory/a.md#k", "kind": "promotion", "item": "augment_wiki/concept/a.md",
+             "aa_path": "aa_memory/a.md", "item_hash": "0a1b2c3d", "state": "queued", "date": "2026-12-03"}
+    with open(hist(tmp_vault), "a") as f:
+        f.write(json.dumps(promo) + "\n")
+    r = run(tmp_vault)
+    assert r.returncode == 0, r.stderr
+    assert promo["id"] not in index_ids(tmp_vault)
+    assert "promotion" in r.stdout

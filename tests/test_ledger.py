@@ -21,6 +21,9 @@ def history(v):
     return (v / "augment_wiki" / "history.jsonl").read_bytes()
 
 
+PROMO = {"id": "promotion:aa_memory/conventions/office-numbers.md#office-numbers", "kind": "promotion",
+         "item": "augment_wiki/concept/office-numbers.md", "aa_path": "aa_memory/conventions/office-numbers.md",
+         "item_hash": "0a1b2c3d", "state": "queued", "date": "2026-12-03"}
 GOOD_RUN = {"id": "verify-run-2026-12-03", "kind": "verify_run", "ran": "2026-12-03 10:00"}
 
 
@@ -65,6 +68,8 @@ def test_infer_kind():
     assert ledger.infer_kind(GOOD_RUN) == "run"
     assert ledger.infer_kind({"id": SOURCE_ID, "event": "comment", "date": "2026-12-03"}) == "event"
     assert ledger.infer_kind({"id": "restyle", "kind": "restyle"}) == "tooling"
+    assert ledger.infer_kind(PROMO) == "promotion"
+    assert ledger.infer_kind({"id": NOTE_ID, "kind": "promotion"}) == "promotion"   # kind wins over the id fallback
 
 
 def test_validate_explicit_kind():
@@ -272,3 +277,53 @@ def test_renamed_and_deleted_carry_excluded_shape():
     assert ledger.validate(dict(base, status="renamed", renamed_to="notes/x.md", renamed="2026-12-03")) == []
     assert ledger.validate(dict(base, status="deleted", deleted="2026-12-03")) == []
     assert ledger.validate(dict(base, status="excluded", processed="2026-11-01"))   # still forbidden there
+
+
+# ---- promotion lines ----
+
+def test_promotion_line_valid_and_appendable(tmp_vault):
+    assert ledger.validate(PROMO) == []
+    ledger.append(tmp_vault, [PROMO])
+    assert json.loads(history(tmp_vault).splitlines()[-1])["state"] == "queued"
+
+
+def test_promotion_every_state_accepted_unknown_refused():
+    for st in ("queued", "proposed", "merged", "closed", "held", "declined", "linked"):
+        assert ledger.validate(dict(PROMO, state=st)) == [], st
+    assert ledger.validate(dict(PROMO, state="moved", to="augment_wiki/concept/new.md")) == []
+    assert any("state" in p for p in ledger.validate(dict(PROMO, state="open")))
+
+
+def test_promotion_unknown_key_refused():
+    assert any("unexpected key 'colour'" in p for p in ledger.validate(dict(PROMO, colour="x")))
+
+
+def test_promotion_empty_hash_only_when_linked():
+    assert any("item_hash" in p for p in ledger.validate(dict(PROMO, item_hash="")))
+    assert ledger.validate(dict(PROMO, item_hash="", state="linked")) == []
+    assert any("item_hash" in p for p in ledger.validate(dict(PROMO, item_hash="0a1b2c3d4")))
+    assert any("item_hash" in p for p in ledger.validate(dict(PROMO, item_hash="0A1B2C3D")))
+    assert any("item_hash" in p for p in ledger.validate(dict(PROMO, item_hash="0a1b2c3d4", state="linked")))
+
+
+def test_promotion_moved_needs_to():
+    assert any("'to'" in p for p in ledger.validate(dict(PROMO, state="moved")))
+
+
+def test_promotion_id_and_aa_path():
+    assert any("id" in p for p in ledger.validate(dict(PROMO, id="promotion:notes/x.md#k")))
+    assert any("does not match the id" in p for p in ledger.validate(dict(PROMO, aa_path="aa_memory/other.md")))
+
+
+def test_promotion_state_keeps_last_line_per_id(tmp_vault):
+    other = dict(PROMO, id="promotion:aa_memory/b.md#k", aa_path="aa_memory/b.md")
+    ledger.append(tmp_vault, [PROMO, other, ledger.run_marker(tmp_vault, "verify", "2026-12-03 10:00")])
+    ledger.append(tmp_vault, [dict(PROMO, state="proposed", mr_iid=4)])
+    st = ledger.promotion_state(tmp_vault)
+    assert set(st) == {PROMO["id"], other["id"]}
+    assert st[PROMO["id"]]["state"] == "proposed" and st[PROMO["id"]]["mr_iid"] == 4
+    assert st[other["id"]]["state"] == "queued"
+
+
+def test_promotion_state_empty_without_history(tmp_path):
+    assert ledger.promotion_state(tmp_path) == {}

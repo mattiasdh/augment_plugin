@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "The shapes a NEW ledger line must meet, per entry kind: strict on write. The legacy schemas (history-entry.json, index-entry.json) stay the lenient read definition, since the ledger is never rewritten. Read by scripts/ledger.py and by the connector, neither with a schema library, so the format is a plain table. Per kind: `required` and `optional` map a key to a type; `open` false refuses any key in neither; `forbidden` maps a key to the reason it is refused; `enums` list allowed values; `patterns` are regexes a string value (or each string in a list) must match in full (Python re.fullmatch; JavaScript test() without the m flag), written in Python syntax (a reader in JavaScript rewrites `(?P<name>` to `(?<name>`); `when` is a list of rules applied when every key in a rule's `if` holds one of its listed values: the rule's `required` keys become required, its `optional` keys stop being required (still type-checked when present), and its `forbidden` keys are refused; `from_id` requires a key to equal a template filled from the id pattern's named groups; `items` gives the same table for each object of an `object[]` value, or for an `object` value itself. Types: string, text (non-empty after trimming), date and datetime (per `formats`), count (an integral number >= 0, so 1.0 counts as JavaScript's Number.isInteger says; never a boolean), true (exactly true), string[], object (a JSON object; `items` gives its table), object[], any.",
+  "description": "The shapes a NEW ledger line must meet, per entry kind: strict on write. The legacy schemas (history-entry.json, index-entry.json) stay the lenient read definition, since the ledger is never rewritten. Read by scripts/ledger.py and by the connector, neither with a schema library, so the format is a plain table. Per kind: `required` and `optional` map a key to a type; `open` false refuses any key in neither; `forbidden` maps a key to the reason it is refused; `enums` list allowed values; `patterns` are regexes a string value (or each string in a list) must match in full (Python re.fullmatch; JavaScript test() without the m flag), written in Python syntax (a reader in JavaScript rewrites `(?P<name>` to `(?<name>`); `when` is a list of rules applied when every key in a rule's `if` holds one of its listed values: the rule's `required` keys become required, its `optional` keys stop being required (still type-checked when present), its `forbidden` keys are refused, and its `patterns` replace the kind's pattern for those keys; `from_id` requires a key to equal a template filled from the id pattern's named groups; `items` gives the same table for each object of an `object[]` value, or for an `object` value itself. Types: string, text (non-empty after trimming), date and datetime (per `formats`), count (an integral number >= 0, so 1.0 counts as JavaScript's Number.isInteger says; never a boolean), true (exactly true), string[], object (a JSON object; `items` gives its table), object[], any.",
   "formats": {
     "date": "^\\d{4}-\\d{2}-\\d{2}$",
     "datetime": "^\\d{4}-\\d{2}-\\d{2}( \\d{2}:\\d{2})?$"
@@ -143,6 +143,45 @@
         "id": "^(?!augment_wiki/|/).+\\.md$",
         "restales": "^augment_wiki/.+\\.md$"
       }
+    },
+    "promotion": {
+      "description": "A promotion record: one (augment item, aa file) pair and where it stands in the promotion to aa. The id is `promotion:<aa path>#<item key>`; `aa_path` must equal the path in the id. `item` is the augment item's vault path, `item_hash` the 8-hex promotion hash of the promoted version, empty only for `linked` (a pair recorded without a promoted version). A `moved` line carries `to`, the item's new path. `check` holds the counts of the pre-push check, `key` the decision key. Never projected into index.jsonl; `ledger.promotion_state` replays them.",
+      "open": false,
+      "required": {
+        "id": "text",
+        "kind": "string",
+        "item": "text",
+        "aa_path": "text",
+        "item_hash": "string",
+        "state": "string",
+        "date": "date"
+      },
+      "optional": {
+        "vault_commit": "string",
+        "aa_blob": "string",
+        "mr": "string",
+        "mr_iid": "count",
+        "lang": "string",
+        "check": "object",
+        "to": "string",
+        "key": "string",
+        "note": "string"
+      },
+      "enums": {
+        "kind": ["promotion"],
+        "state": ["queued", "proposed", "merged", "closed", "held", "declined", "linked", "moved"]
+      },
+      "patterns": {
+        "id": "^promotion:(?P<aa>aa_memory/.+\\.md)#.+$",
+        "item_hash": "^[0-9a-f]{8}$"
+      },
+      "from_id": {
+        "aa_path": "{aa}"
+      },
+      "when": [
+        {"if": {"state": ["linked"]}, "patterns": {"item_hash": "^(?:[0-9a-f]{8})?$"}},
+        {"if": {"state": ["moved"]}, "required": ["to"]}
+      ]
     },
     "tooling": {
       "description": "Tooling state that is not a note, a source or a run: the restyle queue is the live case; scope and config are retired declarations.",

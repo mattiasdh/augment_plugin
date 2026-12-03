@@ -1,0 +1,12 @@
+{
+  "id": "promotion:notes/x.md#k",
+  "kind": "promotion",
+  "item": "augment_wiki/concept/office-numbers.md",
+  "aa_path": "aa_memory/conventions/office-numbers.md",
+  "item_hash": "0a1b2c3d",
+  "state": "proposed",
+  "date": "2026-12-03",
+  "_expect": [
+    "id:"
+  ]
+}

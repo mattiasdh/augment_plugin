@@ -1,0 +1,12 @@
+{
+  "id": "promotion:aa_memory/conventions/office-numbers.md#office-numbers",
+  "kind": "promotion",
+  "item": "augment_wiki/concept/office-numbers.md",
+  "aa_path": "aa_memory/conventions/office-numbers.md",
+  "item_hash": "0a1b2c3d",
+  "state": "pending",
+  "date": "2026-12-03",
+  "_expect": [
+    "state"
+  ]
+}

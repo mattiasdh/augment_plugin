@@ -144,6 +144,11 @@ def is_run_marker(entry):
     return str(entry.get("kind", "")).endswith("_run")
 
 
+def is_promotion(entry):
+    """A promotion record is read from the ledger (`ledger.promotion_state`), never from the index."""
+    return entry.get("kind") == "promotion"
+
+
 def is_retired(entry):
     """Tooling state whose job is finished, dropped from the projection.
 
@@ -186,7 +191,7 @@ def main():
                 what = "not a JSON object" if not isinstance(entry, dict) else "no non-empty string id"
                 print(f"LEGACY-REFUSED {n} {what}")
                 continue                      # no id: it cannot be compacted
-            if is_run_marker(entry):
+            if is_run_marker(entry) or is_promotion(entry):
                 skipped += 1
                 continue
             if i not in seen:
@@ -220,7 +225,7 @@ def main():
         raise
 
     print(f"compacted index: {len(order)} entries "
-          f"({kept} ledger lines folded, {skipped} run-markers skipped, "
+          f"({kept} ledger lines folded, {skipped} run-markers and promotion lines skipped, "
           f"{len(retired)} retired)")
 
 

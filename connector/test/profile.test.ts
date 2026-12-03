@@ -50,6 +50,7 @@ describe("parity: the connector refuses and accepts what scripts/ledger.py does"
 const SRC = { id: "notes/a.md", kind: "note", hash: "0a1b2c3d", status: "processed", processed: "2026-11-20", produced: [] as unknown[] };
 const WIKI = { id: "augment_wiki/concept/x.md", type: "concept", kind: "principle", title: "T", status: "#current", compiled: "2026-11-20", compiled_from: [] as unknown[], flags: 0 };
 const RUN = { id: "dream-run-2026-12-03", kind: "dream_run", ran: "2026-12-03" };
+const PROMO = { id: "promotion:aa_memory/conventions/a.md#k", kind: "promotion", item: "augment_wiki/concept/a.md", aa_path: "aa_memory/conventions/a.md", item_hash: "0a1b2c3d", state: "queued", date: "2026-12-03" };
 const PROBES: unknown[] = [
   SRC, { ...SRC, id: "notes/a.md\n" }, { ...SRC, id: "notes/a\r.md" }, { ...SRC, id: "notes/a\u2028b.md" }, { ...SRC, id: "/notes/a.md" },
   { ...SRC, id: "   " }, { ...SRC, id: "\u001f" }, { ...SRC, id: "\ufeff" }, { ...SRC, processed: "\uff12\uff10\uff12\uff16-11-20" }, { ...SRC, processed: "2026-11-20 10:00" },
@@ -71,6 +72,10 @@ const PROBES: unknown[] = [
   { id: "notes/a.md", event: "comment", date: "2026-11-20" }, { id: "notes/a.md", event: "flag", date: "2026-11-20" }, { id: "notes/a.md", event: "comment" },
   { id: "notes/a.md", event: "comment", date: "2026-11-20", restales: ["augment_wiki/a.md", "notes/b.md"], by: "x", note: "y", more: 1 },
   { id: "restyle-queue", kind: "restyle", declared: "2026-11-20", batch: 3, pending: ["a"], done: [], completed: 1.0, closed: "2026-11-21" },
+  PROMO, { ...PROMO, item_hash: "" }, { ...PROMO, item_hash: "", state: "linked" }, { ...PROMO, item_hash: "0a1b2c3d\n", state: "linked" }, { ...PROMO, state: "moved" },
+  { ...PROMO, state: "moved", to: "augment_wiki/concept/y.md" }, { ...PROMO, state: "open" }, { ...PROMO, id: "promotion:notes/x.md#k" }, { ...PROMO, id: "promotion:aa_memory/a.md#k\n" },
+  { ...PROMO, aa_path: "aa_memory/other.md" }, { ...PROMO, mr_iid: true }, { ...PROMO, mr_iid: 4.0 }, { ...PROMO, check: [1] }, { ...PROMO, check: { errors: 0 } }, { ...PROMO, extra: 1 },
+  { id: "augment_wiki/concept/x.md", kind: "promotion", state: "queued" },
   { id: "restyle-queue", kind: "restyle", batch: 3.5, retired: false }, { id: "scope", kind: "scope", retired: true },
 ];
 

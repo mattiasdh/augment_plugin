@@ -23,7 +23,7 @@ type Table = {
   forbidden?: Record<string, string>;
   enums?: Record<string, string[]>;
   patterns?: Record<string, string>;
-  when?: { if: Record<string, string[]>; required?: string[]; optional?: string[]; forbidden?: string[] }[];
+  when?: { if: Record<string, string[]>; required?: string[]; optional?: string[]; forbidden?: string[]; patterns?: Record<string, string> }[];
   from_id?: Record<string, string>;
   items?: Record<string, Table>;
 };
@@ -131,8 +131,10 @@ function check(entry: Record<string, unknown>, spec: Table, kind: string, prefix
   const required: Record<string, string> = { ...(spec.required ?? {}) };
   const optional: Record<string, string> = { ...(spec.optional ?? {}) };
   const forbidden: Record<string, string> = { ...(spec.forbidden ?? {}) };
+  const patterns: Record<string, string> = { ...(spec.patterns ?? {}) };
   const rules = (spec.when ?? []).filter((r) => Object.entries(r.if).every(([k, vs]) => vs.includes(entry[k] as string)));
   for (const rule of rules) {
+    Object.assign(patterns, rule.patterns ?? {});
     const cond = Object.entries(rule.if).map(([k, vs]) => `${k} is ${vs.join(" or ")}`).join(" and ");
     for (const key of rule.optional ?? []) {
       if (has(required, key)) { optional[key] = required[key]; delete required[key]; }
@@ -168,7 +170,7 @@ function check(entry: Record<string, unknown>, spec: Table, kind: string, prefix
   for (const [key, values] of Object.entries(spec.enums ?? {})) {
     if (has(entry, key) && !values.includes(entry[key] as string)) problems.push(`${prefix}${key}: ${repr(entry[key])} is not one of ${repr(values)}`);
   }
-  for (const [key, pattern] of Object.entries(spec.patterns ?? {})) {
+  for (const [key, pattern] of Object.entries(patterns)) {
     const value = entry[key];
     for (const v of Array.isArray(value) ? value : [value]) {
       if (typeof v === "string" && !matches(pattern, v)) problems.push(`${prefix}${key}: ${repr(v)} does not match ${pattern}`);
@@ -205,6 +207,7 @@ function inferKind(entry: Record<string, unknown>): string {
   const kind = entry.kind;
   if (typeof kind === "string" && kind.endsWith("_run")) return "run";
   if (typeof kind === "string" && TOOLING_KINDS.has(kind)) return "tooling";
+  if (kind === "promotion") return "promotion";
   if (typeof entry.id === "string" && entry.id.startsWith("augment_wiki/")) return "wiki";
   return "source";
 }

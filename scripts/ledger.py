@@ -13,6 +13,7 @@ never rewritten, so lines already in it are read against the legacy schemas
     validate(entry)          every problem, [] when valid
     append(vault, entries)   all or nothing: one write, flushed and fsynced, under a lock
     source_entry(...), wiki_entry(...), run_marker(...)   builders
+    promotion_state(vault)   the last promotion line per id
     queue_id(...), QUEUE_ID_RE, GATE_ID_RE                the queue-id grammar
     item_is_struck(...), item_is_held(...)                a queue item's state, as `verify_queue.py` writes it
 """
@@ -48,7 +49,7 @@ class LedgerError(Exception):
 # ---- validation ----
 
 def infer_kind(entry):
-    """Which profile kind an entry is checked against: source, wiki, run, event or tooling."""
+    """Which profile kind an entry is checked against: source, wiki, run, event, tooling or promotion."""
     if not isinstance(entry, dict):
         return "source"
     if "event" in entry:
@@ -58,6 +59,8 @@ def infer_kind(entry):
         return "run"
     if isinstance(kind, str) and kind in TOOLING_KINDS:
         return "tooling"
+    if kind == "promotion":
+        return "promotion"
     if str(entry.get("id", "")).startswith("augment_wiki/"):
         return "wiki"
     return "source"
@@ -98,7 +101,9 @@ def _check(entry, spec, kind, prefix=""):
     rules = [r for r in spec.get("when", [])
              if all(entry.get(k) in vs for k, vs in r["if"].items())]
     forbidden = dict(spec.get("forbidden", {}))
+    patterns = dict(spec.get("patterns", {}))
     for rule in rules:
+        patterns.update(rule.get("patterns", {}))
         cond = " and ".join(f"{k} is {' or '.join(vs)}" for k, vs in rule["if"].items())
         for key in rule.get("optional", []):
             if key in required:
@@ -132,7 +137,7 @@ def _check(entry, spec, kind, prefix=""):
     for key, values in spec.get("enums", {}).items():
         if key in entry and entry[key] not in values:
             problems.append(f"{prefix}{key}: {entry[key]!r} is not one of {values}")
-    for key, pattern in spec.get("patterns", {}).items():
+    for key, pattern in patterns.items():
         value = entry.get(key)
         for v in (value if isinstance(value, list) else [value]):
             if isinstance(v, str) and not re.fullmatch(pattern, v):
@@ -211,6 +216,18 @@ def current_entry(vault, id):
             if isinstance(e, dict) and e.get("id") == id:
                 last = e
     return last
+
+
+def promotion_state(vault):
+    """Where each promotion pair stands: {id: last promotion line}, replayed from history.jsonl.
+
+    Promotion lines are never projected into the index, so the ledger is the only place to read
+    them. Later lines win; other kinds are ignored."""
+    out = {}
+    for _, e in _jsonl(os.path.join(vault, HISTORY)):
+        if isinstance(e, dict) and e.get("kind") == "promotion" and isinstance(e.get("id"), str):
+            out[e["id"]] = e
+    return out
 
 
 # ---- appending ----
