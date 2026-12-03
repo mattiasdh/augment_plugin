@@ -16,7 +16,7 @@ import _cli
 import glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _gen_util import stamp, load_queue, load_config, scope_of, governing_rule, undecided_folders, display_path, source_path
-from detect_changes import is_source_entry, likely_rename, edited_rename, resolve
+from detect_changes import is_source_entry, likely_rename, edited_rename, resolve, nfc
 from collections import Counter
 
 ROOT = _cli.vault_arg()
@@ -140,7 +140,8 @@ def main():
 
     # Harvest progress (generated): files processed of total per decision-harvest folder,
     # so the backlog is computed from the index and disk, never hand-written prose that drifts.
-    processed_ids = {e["id"] for e in srcs if e.get("status") == "processed"}
+    # Compared in NFC: a file synced from macOS has an NFD name on disk, its id is NFC.
+    processed_ids = {nfc(e["id"]) for e in srcs if e.get("status") == "processed"}
     hdirs = {}      # reldir -> label
     for p in harvest.get("paths", []):
         m = re.match(r"(.+?)\s*>=\s*(\d+)", p)     # a rule like "10_PROJECTS >=200 project logs"
@@ -157,7 +158,7 @@ def main():
     hrows, htot_done, htot_all = [], 0, 0
     for d, label in hdirs.items():
         files = [os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, d, "**/*.md"), recursive=True)]
-        done = sum(1 for f in files if f in processed_ids)
+        done = sum(1 for f in files if nfc(f) in processed_ids)
         htot_done += done
         htot_all += len(files)
         hrows.append((len(files) - done, done, len(files), label))
@@ -170,7 +171,7 @@ def main():
     # general #to-process scope against the filesystem. Found the hard way when two
     # newly-declared folders sat fully unindexed for six days, invisible to both
     # checks (CHANGELOG 2026-08-24).
-    indexed_ids = {e["id"] for e in srcs}
+    indexed_ids = {nfc(e["id"]) for e in srcs}
     # A path that is the likely new half of a pending rename is excluded here even
     # though it has no index entry, the same test the backlog list would otherwise
     # apply. Without this a rename's new path surfaces as ordinary #to-process work
@@ -198,8 +199,8 @@ def main():
         files = [os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(full, "**/*.md"), recursive=True)]
         # Only count a file this rule actually governs; a more specific nested
         # rule may claim it instead (scope_of's longest-path precedence, CONTRACT §9).
-        files = [f for f in files if governing_rule(f, cfg) is r and scope_of(f, cfg) == "in"]
-        missing = sorted(f for f in files if f not in indexed_ids and f not in pending_rename_targets)
+        files = [f for f in files if governing_rule(nfc(f), cfg) is r and scope_of(nfc(f), cfg) == "in"]
+        missing = sorted(f for f in files if nfc(f) not in indexed_ids and nfc(f) not in pending_rename_targets)
         if missing:
             backlog_rows.append((rp, missing, len(files)))
     backlog_rows.sort(key=lambda r: -len(r[1]))

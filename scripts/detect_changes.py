@@ -68,7 +68,8 @@ on (conformance is the gate).
 Also importable: `scan(vault)` returns the finding objects and the summary counts;
 `likely_rename` (every exact candidate), `vault_candidates` (the vault-wide exact search),
 `edited_candidates`, `edited_rename` (the one
-edited candidate or None), `git_moved`, `resolve`, `nfc`, `is_source_entry`, `scope_root`.
+edited candidate or None), `git_moved`, `resolve`, `on_disk`, `git_deletion`, `nfc`,
+`is_source_entry`, `scope_root`.
 """
 import _cli
 import glob, json, os, subprocess, sys, unicodedata
@@ -219,6 +220,30 @@ def _git(root, *args):
         return out.returncode, out.stdout
     except Exception:
         return 1, ""
+
+
+def on_disk(root, rel):
+    """The vault-relative name `rel` has on disk (an NFD name where the file was synced from
+    macOS), for a shell or git command to use; `rel` itself when no file answers to it."""
+    p = resolve(root, rel)
+    return os.path.relpath(p, root).replace(os.sep, "/") if p else rel
+
+
+def git_deletion(root, rel):
+    """(short hash of the commit that deleted `rel` or None, the name git stores it under).
+
+    git compares path bytes, so an NFC id finds no history for a file committed under its NFD
+    name; both forms are tried. None means no commit deleted it: HEAD still holds it (an
+    uncommitted deletion), under the stored name returned."""
+    forms = list(dict.fromkeys([rel, unicodedata.normalize("NFD", rel)]))
+    for f in forms:
+        code, out = _git(root, "log", "--diff-filter=D", "-1", "--format=%h", "--", f)
+        if code == 0 and out.strip():
+            return out.strip(), f
+    for f in forms:
+        if _git(root, "cat-file", "-e", f"HEAD:{f}")[0] == 0:
+            return None, f
+    return None, rel
 
 
 def git_state(root):

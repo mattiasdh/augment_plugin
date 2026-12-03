@@ -642,9 +642,8 @@ def signal_lines(reasons, commit, paths):
 
 
 def deleting_commit(vault, path):
-    """The short hash of the commit that deleted `path`, or None."""
-    code, out = dc._git(vault, "log", "--diff-filter=D", "-1", "--format=%h", "--", path)
-    return out.strip() or None if code == 0 else None
+    """(short hash of the commit that deleted `path` or None, the name git stores it under)."""
+    return dc.git_deletion(vault, path)
 
 
 # ---- the nightly path ----
@@ -699,7 +698,8 @@ def from_detect(vault, auto=False, run=None):
     if reasons:
         groups = {}
         for p in deletions:
-            groups.setdefault(deleting_commit(vault, p), []).append(p)
+            c, stored = deleting_commit(vault, p)
+            groups.setdefault(c, []).append(stored)
         for n, (c, paths) in enumerate(groups.items()):
             out += signal_lines(reasons if n == 0 else [], c, paths)
         if auto:

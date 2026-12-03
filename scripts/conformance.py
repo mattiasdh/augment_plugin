@@ -52,7 +52,7 @@ documents link syntax in backticks is not misread as asserting the link; the
 `further_sources:` anchor check runs on content notes only, never the dashboards.
 """
 import _cli
-import datetime, glob, json, os, re, shlex, sys
+import datetime, glob, json, os, re, shlex, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _gen_util import split_note, links_in, load_config, scope_of, source_path
 
@@ -130,6 +130,12 @@ def rel(p):
     return os.path.relpath(p, ROOT)
 
 
+def nfc(s):
+    """`s` in Unicode NFC. A file synced from macOS keeps an NFD name on disk while ids and
+    wikilinks are written NFC, so every source name, citation and id is compared in NFC."""
+    return unicodedata.normalize("NFC", str(s))
+
+
 def note_stamp(fm):
     """The content-change stamp of a note, whichever layer it belongs to.
 
@@ -185,14 +191,14 @@ def human_release(version):
 def main():
     idx = [json.loads(l) for l in open(IDX, encoding="utf-8") if l.strip()]
     cfg = load_config(ROOT)
-    byid = {e["id"]: e for e in idx}
+    byid = {nfc(e["id"]): e for e in idx}
     findings = []       # defects: fail the run (wiki-layer integrity)
     advisories = []     # surface to VERIFY, do not fail (source-layer hygiene)
 
     wiki_files = [rel(p) for p in glob.glob(os.path.join(ROOT, "augment_wiki/**/*.md"), recursive=True)]
     wiki_base = {os.path.splitext(os.path.basename(p))[0] for p in wiki_files}
     srcs = source_files(cfg)
-    src_base = {os.path.splitext(os.path.basename(p))[0] for p in srcs}
+    src_base = {nfc(os.path.splitext(os.path.basename(p))[0]) for p in srcs}
 
     # future metadata dates (defect: a bookkeeping date ahead of today was typed
     # from inference, not read from the clock, which is how a session bumped the
@@ -614,9 +620,9 @@ def main():
     def retired_cited(e):
         """{source basename: (path, status)} for the retired sources e still cites."""
         out = {}
-        keep = set(e.get("keep_citation") or [])
+        keep = {nfc(k) for k in e.get("keep_citation") or []}
         for c in e.get("compiled_from", []):
-            sp = c["source"] if isinstance(c, dict) else c
+            sp = nfc(c["source"] if isinstance(c, dict) else c)
             st = (byid.get(sp) or {}).get("status")
             if st == "renamed" or (st == "deleted" and sp not in keep):
                 out[os.path.splitext(os.path.basename(sp))[0]] = (sp, st)
@@ -661,7 +667,7 @@ def main():
             findings.append(f"Type {typ} not in {TYPE_DIR[typ]}/: {path}")
 
         sourceless = typ in SOURCELESS_TYPES     # theme anchors cite no source (§3)
-        cited = links_in(fm.get("sources"))
+        cited = [nfc(x) for x in links_in(fm.get("sources"))]
         if not cited and not sourceless:
             findings.append(f"no sources: (cites nothing): {path}")
 
@@ -698,7 +704,7 @@ def main():
                     findings.append(f"unsourced link context ({lt} [[{tgt}]]): {path}")
 
         # Source: citations + sources: entries -> source files
-        for s in re.findall(r"^\s*Source: \[\[([^\]|]+)\]\]", body, flags=re.M):
+        for s in map(nfc, re.findall(r"^\s*Source: \[\[([^\]|]+)\]\]", body, flags=re.M)):
             if s not in src_base and s not in retired_b:
                 findings.append(f"Source citation not a source file [[{s}]]: {path}")
         for s in cited:
@@ -707,7 +713,7 @@ def main():
 
         # ## Decisions lines -> source files
         if "## Decisions" in body:
-            for s in re.findall(r"\[\[([^\]|#]+)\]\]", body.split("## Decisions", 1)[1]):
+            for s in map(nfc, re.findall(r"\[\[([^\]|#]+)\]\]", body.split("## Decisions", 1)[1])):
                 if s not in src_base and s not in retired_b:
                     findings.append(f"decision citation not a source file [[{s}]]: {path}")
 
@@ -729,8 +735,8 @@ def main():
         # "Author. Title, Subtitle" loses everything after the first dot), which
         # produced a false divergence on nine notes.
         gone = set(retired_cited(e))     # a retired citation is its own finding
-        shown = set(links_in(fm_.get("sources"))) - gone
-        built = {os.path.basename(c["source"] if isinstance(c, dict) else c)[:-3]
+        shown = {nfc(x) for x in links_in(fm_.get("sources"))} - gone
+        built = {nfc(os.path.basename(c["source"] if isinstance(c, dict) else c)[:-3])
                  for c in e.get("compiled_from", [])} - gone
         if shown != built:
             miss = sorted(built - shown) or sorted(shown - built)

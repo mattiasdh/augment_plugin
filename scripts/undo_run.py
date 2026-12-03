@@ -40,7 +40,8 @@ deletion, `git restore --source=<commit>^ --worktree -- OLD` (the deleting commi
 while it is uncommitted) then `record_rename.py <vault> --restore OLD`; a restore, `rm OLD`
 then `record_rename.py <vault> --deleted OLD`. None of them stages anything, so the sweep's
 `verify_close.py` (which refuses a pre-staged index) commits the files the ledger records as
-moved, restored or deleted. The vault path in them is absolute. The citing notes' lines of the same operation
+moved, restored or deleted. The vault path in them is absolute, and a file path is the name
+on disk or in git (NFD where the file came from macOS), so the commands find it. The citing notes' lines of the same operation
 (repointed or keep-marked) are named as reversed with it. Undoing a tag passes `--no-link`,
 so the pair is also recorded as a `no-link` dismissal in `relations_dismissed.jsonl`.
 
@@ -54,6 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
 import apply_aliases
 import record_rename
+from detect_changes import on_disk, git_deletion
 from _gen_util import stamp
 
 GAINED = re.compile(r"Keyword \[\[([^\]]+)\]\] gained")
@@ -85,16 +87,15 @@ def source_op(d, root):
         parent = os.path.dirname(i)
         return (f"{i} renamed to {new}",
                 ([f"mkdir -p {_q(parent)}"] if parent else [])
-                + [f"mv {_q(new)} {_q(i)}", f"{rr} {_q(new)} '=>' {_q(i)}"])
+                + [f"mv {_q(on_disk(root, new))} {_q(i)}", f"{rr} {_q(new)} '=>' {_q(i)}"])
     if note.startswith("renamed from "):
         return "", []
     if st == "deleted" and d.get("deleted"):
-        code = subprocess.run(["git", "log", "--diff-filter=D", "-1", "--format=%h", "--", i], cwd=root,
-                              capture_output=True, text=True)
-        commit = code.stdout.strip() if code.returncode == 0 and code.stdout.strip() else None
-        return f"{i} recorded deleted", [record_rename.restore_command(commit, [i]), f"{rr} --restore {_q(i)}"]
+        commit, stored = git_deletion(root, i)
+        return f"{i} recorded deleted", [record_rename.restore_command(commit, [stored]),
+                                         f"{rr} --restore {_q(i)}"]
     if note.startswith("restored ("):
-        return f"{i} restored", [f"rm {_q(i)}", f"{rr} --deleted {_q(i)}"]
+        return f"{i} restored", [f"rm {_q(on_disk(root, i))}", f"{rr} --deleted {_q(i)}"]
     return None
 
 

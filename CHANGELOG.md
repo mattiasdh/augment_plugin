@@ -24,6 +24,7 @@ Final-review fixes:
 
 - A source moved from one declared folder to another is recorded as a rename when git shows the move and the new folder is in scope; any other vault-wide match is listed for the sweep, and a deletion is recorded only when no exact-hash match exists anywhere in the vault.
 - The recovery and reversal commands the plugin prints never stage (`git restore --source=<commit>^ --worktree`, `mkdir -p` and `mv`, `rm`), and `verify_close.py` stages the files the ledger records since HEAD as renamed, restored or deleted with the matching hash, so the sweep closes and commits them; a deleted or moved note is listed `(deleted or moved)`, not `(body edited)`; `undo_run.py` prints the vault path absolute.
+- A source whose name is stored in NFD on disk (synced from macOS) no longer produces conformance defects after a rename: conformance and the queue's backlog compare source names, citations and ids in NFC, and the undo and restore commands print the name on disk or in git, so they find the file.
 
 ### Release checklist
 

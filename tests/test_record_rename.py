@@ -875,3 +875,90 @@ def test_undo_of_a_restore_never_stages_and_close_commits_the_deletion(tmp_repo_
     close_local(v)
     assert other not in head_files(v)
     assert git(v, "status", "--porcelain") == ""
+
+
+# ---- final review I3: names stored in NFD on disk ----
+
+def nfd(s):
+    return unicodedata.normalize("NFD", s)
+
+
+def conformance_out(v):
+    r = subprocess.run([sys.executable, str(SCRIPTS / "conformance.py"), str(v)], capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+def nfd_vault(v):
+    """A source synced from macOS: its id NFC, its name on disk and in git NFD, cited by the note."""
+    sid = f"{FOLDER}/Métré.md"
+    closing_vault(v)
+    add_sources(v, {sid: "# M\n\n" + "".join(f"Invented quantity line {n}.\n" for n in range(1, 8))},
+                cited_by=[NOTE_ID])
+    os.rename(v / sid, v / nfd(sid))
+    note = ledger.current_entry(str(v), NOTE_ID)
+    cf = note["compiled_from"] + [{"source": sid, "hash": last(v, sid)["hash"]}]
+    ledger.append(str(v), [ledger.wiki_entry(str(v), NOTE_ID, "cites the NFD source", compiled_from=cf)])
+    p = v / NOTE_ID
+    p.write_text(p.read_text(encoding="utf-8")
+                 .replace('"[[other source]]"]', '"[[other source]]", "[[Métré]]"]')
+                 .replace("  Source: [[sample-source]]", "  Source: [[sample-source]]\n- related [[sample-concept]]\n"
+                          "  Why: quantities.\n  Source: [[Métré]]")
+                 + "- 2026-11-22, design: measured. [[Métré]]\n", encoding="utf-8")
+    subprocess.run([sys.executable, str(SCRIPTS / "compact_index.py"), str(v)], check=True, capture_output=True)
+    commit(v, "an NFD source")
+    assert "CONFORMANCE: clean" in conformance_out(v), conformance_out(v)
+    return sid
+
+
+def test_nfd_basename_rename_conformance_clean_and_undo_works(tmp_repo_vault):
+    v = tmp_repo_vault
+    sid = nfd_vault(v)
+    new = f"{FOLDER}/Métré 2026.md"
+    git(v, "mv", nfd(sid), nfd(new))
+    commit(v, "rename on the Mac")
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert f"RECORDED  RENAME  {sid} => {new}" in out, out
+    text = (v / NOTE_ID).read_text(encoding="utf-8")
+    assert text.count("[[Métré 2026]]") == 3 and "[[Métré]]" not in text
+    assert "CONFORMANCE: clean" in out, out
+    commit(v, "nightly record")
+    undone = undo(v)
+    cmds = [l.strip() for l in undone.splitlines() if l.startswith("  ")]
+    assert f"mv {shlex_q(nfd(new))} {shlex_q(sid)}" in cmds, cmds
+    for c in cmds:
+        shell(v, c)
+        assert staged(v) == [], c
+    assert "[[Métré]]" in (v / NOTE_ID).read_text(encoding="utf-8")
+    assert "CONFORMANCE: clean" in conformance_out(v), conformance_out(v)
+    close_local(v)
+    assert git(v, "status", "--porcelain") == ""
+
+
+def test_nfd_deletion_restore_line_names_the_stored_path(tmp_repo_vault):
+    v = tmp_repo_vault
+    sid = nfd_vault(v)
+    git(v, "rm", "-q", nfd(sid))
+    commit(v, "delete on the Mac")
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    line = next(l.strip() for l in out.splitlines() if l.strip().startswith("restore: "))
+    assert nfd(sid) in line, line
+    commit(v, "nightly record")
+    shell(v, line[len("restore: "):])
+    assert staged(v) == []
+    ok(v, "--restore", sid)
+    close_local(v)
+    assert git(v, "status", "--porcelain") == ""
+
+
+def shlex_q(s):
+    import shlex
+    return shlex.quote(s)
+
+
+def test_nfd_processed_source_not_listed_as_backlog(tmp_repo_vault):
+    v = tmp_repo_vault
+    sid = nfd_vault(v)
+    r = subprocess.run([sys.executable, str(SCRIPTS / "gen_verify_queue.py"), str(v)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    backlog = queue_text(v).split("## Declared-folder backlog (generated)")[1].split("\n## ")[0]
+    assert "Métré" not in unicodedata.normalize("NFC", backlog), backlog
