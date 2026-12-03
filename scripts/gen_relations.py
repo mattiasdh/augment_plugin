@@ -226,13 +226,14 @@ def read_queue_pending(root, valid):
     if nxt:
         tail = tail[:nxt.start()]
     # An item is outstanding while it awaits the person's answer. A struck item is
-    # resolved, and one answered with hold is held, which is an answer: neither gates a
-    # new slice (`ledger.item_is_held` reads the marker `sweep_queue.py hold` writes and the
-    # legacy stamped notes). The entry decides, so a continuation line of a held item
-    # is held with it.
+    # resolved; one answered with hold is held, and an approved one waiting for the
+    # rebuild phase is pending-rebuild: all are answered, none gates a new slice
+    # (`ledger.item_state` reads a prepared item's `state:` line, the marker
+    # `sweep_queue.py hold` writes and the legacy stamped notes). The entry decides, so a
+    # continuation line of a held item is held with it.
     ids, pending_pairs = set(), {}
     for block in load_queue().parse_blocks(tail.splitlines()):
-        if block.kind == "entry" and (block.struck or ledger.item_is_held(block.text)):
+        if block.kind == "entry" and ledger.item_state(block.text) != "open":
             continue
         for line in block.lines:
             idm = QUEUE_ITEM.match(line)

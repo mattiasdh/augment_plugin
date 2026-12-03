@@ -14,7 +14,7 @@ never rewritten, so lines already in it are read against the legacy schemas
     append(vault, entries)   all or nothing: one write, flushed and fsynced, under a lock
     source_entry(...), wiki_entry(...), run_marker(...)   builders
     queue_id(...), QUEUE_ID_RE, GATE_ID_RE                the queue-id grammar
-    item_is_struck(...), item_is_held(...)                a queue item's state, as `sweep_queue.py` writes it
+    item_is_struck(...), item_is_held(...), item_state(...) a queue item's state, as `sweep_queue.py` writes it
 """
 import json
 import os
@@ -418,6 +418,10 @@ _STAMP = re.compile(r"\*\*(\d{4}-\d{2}-\d{2}) \(VERIFY, person\)(:\*\*|: held\*\
 _HOLD_WORD = re.compile(r"\W*(?:held|hold)\b", re.I)
 
 
+ITEM_STATES = ("open", "held", "pending-rebuild", "resolved")
+_STATE_LINE = re.compile(r"(?m)^[ \t]+(?:[-*+])[ \t]+state:[ \t]*(%s)[ \t]*$" % "|".join(ITEM_STATES))
+
+
 def hold_stamp(day):
     """The machine-readable hold marker for `day` (a date): `**YYYY-MM-DD (VERIFY, person): held**`."""
     return f"**{day.isoformat()} (VERIFY, person): held**"
@@ -441,13 +445,17 @@ def item_is_struck(line):
 def item_is_held(text):
     """True when the person's latest stamped note on this item answered hold.
 
-    `text` is the item's whole entry (its first line and any continuation). The newest
+    `text` is the item's whole entry (its first line and any continuation). A prepared
+    item carries a `state:` line, and that line decides (`item_state`). Otherwise the newest
     stamp decides, so an item held weeks ago and asked again is open again. A stamp is
     the marker `sweep_queue.py hold` writes (`**YYYY-MM-DD (VERIFY, person): held** <note>`), or,
     for the legacy items, `**YYYY-MM-DD (VERIFY, person):** <note>` whose note opens with
     `hold` or `held`. A struck item is not held; it is resolved."""
     if item_is_struck(text.lstrip().splitlines()[0] if text.strip() else ""):
         return False
+    states = _STATE_LINE.findall(text)
+    if states:
+        return states[-1] == "held"
     stamps = list(_STAMP.finditer(text))
     if not stamps:
         return False
@@ -455,3 +463,19 @@ def item_is_held(text):
     if last.group(2) == ": held**":
         return True
     return bool(_HOLD_WORD.match(text[last.end():]))
+
+
+def item_state(text):
+    """The state of a queue item: `open`, `held`, `pending-rebuild` or `resolved`.
+
+    A struck item is resolved. A prepared item (one `sweep_queue.py add` or `update` gave
+    prepared lines) carries an indented `- state: <state>` line, which decides. A legacy
+    item is held when `item_is_held` says so, else open. Only `open` awaits the person:
+    held and pending-rebuild are answered."""
+    first = text.lstrip().splitlines()[0] if text.strip() else ""
+    if item_is_struck(first):
+        return "resolved"
+    states = _STATE_LINE.findall(text)
+    if states:
+        return states[-1]
+    return "held" if item_is_held(text) else "open"

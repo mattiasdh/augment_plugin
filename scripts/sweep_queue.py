@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Own the curated tail of augment_wiki/verify-queue.md: add, hold, resolve, list, archive.
+"""Own the curated tail of augment_wiki/verify-queue.md: add, prepare, answer, hold, resolve, list, archive.
 
 The queue's generated header is rewritten by `gen_verify_queue.py` every run; everything
 from `## Queued for confirmation` down is curated, and this is the one command that edits
 it, so no session patches the file by hand (a hand edit by span replacement once dropped
 four unresolved items). Resolved items leave the live tail for
-`augment_wiki/verify-queue.archive.md`, append-only, newest last; the live tail keeps open
-and held items, the System observations that are not struck, and the latest run log.
+`augment_wiki/verify-queue.archive.md`, append-only, newest last; the live tail keeps open,
+held and pending-rebuild items, the System observations that are not struck, and the latest run log.
 
     python3 sweep_queue.py <vault> add --type Q|CV|MB|RM|SL --text TEXT --ask ACTION [--date YYYY-MM-DD]
+            [--recommendation approve|hold|reject --reason WHY] [--on-approve CMD]... [--on-reject CMD|none]...
+            [--signals "age=<days> blocks=<yes|no> settles=<n>"]
+    python3 sweep_queue.py <vault> update ID [--text] [--ask] [--recommendation] [--reason] [--on-approve]... [--on-reject]... [--signals]
+    python3 sweep_queue.py <vault> answer ID approve|reject|hold --channel tick|sweep [--rev N] [--date YYYY-MM-DD] [--note NOTE]
+    python3 sweep_queue.py <vault> resolve-rebuild ID --note NOTE
     python3 sweep_queue.py <vault> hold ID --note NOTE
     python3 sweep_queue.py <vault> resolve ID --note NOTE
     python3 sweep_queue.py <vault> resolve --observation TEXT --note NOTE
     python3 sweep_queue.py <vault> log --text TEXT [--date YYYY-MM-DD]
-    python3 sweep_queue.py <vault> list
+    python3 sweep_queue.py <vault> list [--open|--held|--pending] [--json]
+    python3 sweep_queue.py <vault> ranked [--json]
     python3 sweep_queue.py <vault> archive [--all-resolved]
 
-Item format, as written and read back (`ledger.py` holds the grammar and the state tests):
+Item format, as written and read back (`ledger.py` holds the id grammar and the state
+tests, `_queue_items.py` the prepared lines):
 
     - <ID> | <text> | <ask> **YYYY-MM-DD (VERIFY, person): held** <note>
 
@@ -27,6 +34,37 @@ relation proposal no longer holds the outstanding-batch gate open, and a legacy 
 latest stamped note opens with `hold` or `held` counts the same). `resolve` removes the
 item from the live tail and appends it, with `**Resolved YYYY-MM-DD:** <note>`, to the
 archive. `list` prints the live items, one first line per item, struck items excluded.
+
+Prepared decisions. `add` with any of `--recommendation`, `--on-approve`, `--on-reject`,
+`--signals` writes the item prepared: indented sub-lines `rev: 1`, `state: open`, the
+recommendation, one `on-approve:` line per command (or the one line `queue for rebuild:
+<note path> -- <instruction>`), `on-reject:` (a command, or `none`), `signals:`, then the
+history of answers (`_queue_items.py` gives the syntax). `update` changes what answering
+does only while the item is open and unanswered, and bumps `rev`; `--signals` alone also
+moves on a held item and leaves `rev`. A legacy item `update` touches becomes prepared.
+
+`answer` is the one path a tick (`--channel tick`, with the `--rev` the briefing showed and
+the briefing's `--date`) and a sweep (`--channel sweep`) take, so both do exactly the same:
+
+    state            answer      result
+    open, held       approve     on-approve commands run from the vault root, each must exit 0
+                                 (300 s each): answer recorded, resolved, moved to the archive
+    open, held       approve     a rebuild action: answer recorded, pending-rebuild (stays)
+    open, held       reject      on-reject commands run (none: nothing): resolved, archived
+    open             hold        answer recorded, held (stays; gates nothing)
+    held             hold        refused, exit 3 "already settled: <answer>"
+    pending-rebuild  any         refused, exit 3 "already settled: <answer> (pending rebuild)"
+    resolved         any         refused, exit 3 "already settled: <answer>" (archive included)
+    any              --rev != N  refused, exit 3 "changed since you ticked: now rN"
+
+A failed command (non-zero exit or timeout) leaves the state as it was, records
+`**YYYY-MM-DD (sweep_queue): <verdict> failed** ...` on the item (not an answer) and exits 1
+with the command, its exit and its last lines. Commands are read only from the item as the
+queue holds it, never from a tick or a briefing. A legacy item with no `on-approve` refuses
+approve (answer it in a sweep, do the work, then `resolve`); reject resolves it with the
+answer stamp. `resolve-rebuild` takes a pending-rebuild item to the archive (the rebuild
+phase, when the work is done). `ranked` prints the ranking pool: every open item with its
+revision, recommendation, signals and what approving does.
 
 A System observation carries no id, so `resolve --observation TEXT` names it by a substring
 of its text: exactly one open observation must contain it (none, or two or more, is refused
@@ -41,18 +79,23 @@ moves every other struck entry, including the struck System observations and str
 bullets without an id, legacy included; it never moves an open or held item. Both are safe
 to repeat.
 
-Importable: `Queue` (parse and render the tail), `add_item`, `hold_item`, `resolve_item`,
-`live_items`, `archive_resolved`, `merge_observations`, `drop_archived`,
-`archived_ids`. It is named `sweep_queue.py`, not `queue.py`, so that a script run from
-`scripts/` never shadows the standard library's `queue` module.
+Importable: `Queue` (parse and render the tail), `add_item`, `update_item`, `answer_item`,
+`resolve_rebuild`, `hold_item`, `resolve_item`, `live_items`, `live_entries`,
+`ranked_items`, `pending_rebuilds`, `run_commands`, `archive_resolved`,
+`merge_observations`, `drop_archived`, `archived_ids`. It is named `sweep_queue.py`, not
+`queue.py`, so that a script run from `scripts/` never shadows the standard library's
+`queue` module.
 
-Exit 0 on success, 1 when an id is not in the live tail, 2 on a usage error.
+Exit 0 on success; 1 when an id is not in the live tail, a field does not parse or a
+command failed; 2 on a usage error; 3 when the item is already settled or changed since.
 """
 import _cli
-import argparse, datetime, glob, os, re, sys
+import argparse, datetime, glob, json, os, re, signal, subprocess, sys
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
+import _queue_items as qi
+from _queue_items import Item
 
 QUEUE_REL = "augment_wiki/verify-queue.md"
 ARCHIVE_REL = "augment_wiki/verify-queue.archive.md"
@@ -66,13 +109,24 @@ ARCHIVE_HEAD = ("# Verify queue archive\n\n"
                 "Resolved items moved out of `verify-queue.md` by `sweep_queue.py`, append-only, newest last. "
                 "Nothing here is outstanding.\n\n")
 
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+COMMAND_TIMEOUT = 300   # seconds per on-approve / on-reject command
+
 _ENTRY_START = re.compile(r"(?:\d+\.|[-*+])\s|~~(?!~)")
 _RUN_START = re.compile(r"\*\*(\d{4}-\d{2}-\d{2})\b")
 _FENCE = re.compile(r"\s*(```|~~~)")
 
 
 class QueueError(Exception):
-    """A request the queue cannot honour (unknown id, empty field); nothing was written."""
+    """A request the queue cannot honour (unknown id, empty field); nothing was written. Exit 1."""
+
+
+class Settled(QueueError):
+    """The item is already settled, or changed since the answer was given; nothing applied. Exit 3."""
+
+
+class CommandFailed(QueueError):
+    """An on-approve or on-reject command failed; the item stays as it was, the failure recorded. Exit 1."""
 
 
 # ---- parsing ----
@@ -384,18 +438,45 @@ def used_ids(q, vault):
     return {m.group(0) for m in ledger.QUEUE_ID_RE.finditer(text)}
 
 
-def add_item(vault, type_, text, ask, day=None):
-    """Append a new open item to the live tail; return its id (`<TYPE>-YYMMDD-n`)."""
+def _prepare(item, recommendation=None, reason=None, on_approve=None, on_reject=None, signals=None):
+    """Set the prepared fields given (None leaves a field as it is); every value checked first."""
+    try:
+        if recommendation is not None or reason is not None:
+            old = item.recommendation or (None, None)
+            item.recommendation = qi.parse_recommendation(
+                recommendation if recommendation is not None else old[0],
+                reason if reason is not None else old[1])
+        if on_approve is not None:
+            item.on_approve, item.rebuild = qi.parse_on_approve(on_approve)
+        if on_reject is not None:
+            item.on_reject = qi.parse_on_reject(on_reject)
+        if signals is not None:
+            item.signals = qi.parse_signals(signals)
+    except qi.ItemError as err:
+        raise QueueError(str(err))
+
+
+def add_item(vault, type_, text, ask, day=None, recommendation=None, reason=None,
+             on_approve=None, on_reject=None, signals=None):
+    """Append a new open item to the live tail; return its id (`<TYPE>-YYMMDD-n`).
+
+    With any prepared field the item is written prepared (`rev: 1`, `state: open` and the
+    fields); without, as the plain one-line item."""
     if type_ not in ledger.QUEUE_TYPES:
         raise QueueError(f"--type must be one of {', '.join(ledger.QUEUE_TYPES)}")
     text, ask = _clean(text, "--text"), _clean(ask, "--ask")
     day = _today(day)
     q = Queue.read(vault)
     new_id = ledger.queue_id(type_, day, used_ids(q, vault))
+    item = Item([f"- {new_id} | {text} | {ask}"])
+    fields = (recommendation, reason, on_approve or None, on_reject or None, signals)
+    if any(f is not None for f in fields):
+        _prepare(item, *fields)
+        item.rev, item.state_line = 1, "open"
     sec = q.queued()
     sec.lines = [l for l in sec.lines if l.strip() != "(none)"]
     sec.trim_end()
-    sec.lines += [f"- {new_id} | {text} | {ask}", ""]
+    sec.lines += item.render() + [""]
     q.write(vault)
     return new_id
 
@@ -432,6 +513,8 @@ def hold_item(vault, item_id, note, day=None):
     sec, block = hit
     if block.struck:
         raise QueueError(f"{item_id} is already resolved")
+    if Item(block.lines).prepared:
+        return answer_item(vault, item_id, "hold", "sweep", day=day, note=note)
     lines = list(block.lines)
     nb = Block("entry", lines)
     _append_to_entry(nb, f"{ledger.hold_stamp(_today(day))} {note}")
@@ -448,12 +531,22 @@ def resolve_item(vault, item_id, note, day=None):
     if not hit:
         raise QueueError(f"{item_id} is not in the live queue")
     sec, block = hit
+    item = Item(block.lines)
+    if item.prepared:
+        item.record(f"**Resolved {_today(day).isoformat()}:** {note}", state="resolved")
+        _archive_block(q, vault, sec, block, item.render())
+        return item.first
     nb = Block("entry", list(block.lines))
     _append_to_entry(nb, f"**Resolved {_today(day).isoformat()}:** {note}")
-    append_archive(vault, [nb.lines])
+    _archive_block(q, vault, sec, block, nb.lines)
+    return nb.first
+
+
+def _archive_block(q, vault, sec, block, lines):
+    """Append `lines` (the settled entry) to the archive, drop `block` from the tail, write the queue."""
+    append_archive(vault, [lines])
     _replace_block(sec, block, [])
     q.write(vault)
-    return nb.first
 
 
 def resolve_observation(vault, needle, note, day=None):
@@ -499,6 +592,206 @@ def live_items(vault):
             continue
         out += [b.first for b in s.blocks() if b.id and not b.struck]
     return out
+
+
+def live_entries(vault, state=None):
+    """The live items as `Item`s (struck excluded), in queue order; only `state` when given."""
+    q = Queue.read(vault)
+    out = []
+    for s in q.sections:
+        if s.name in (OBS, RUNLOG):
+            continue
+        out += [Item(b.lines) for b in s.blocks() if b.id and not b.struck]
+    return [i for i in out if state is None or i.state == state]
+
+
+def ranked_items(vault):
+    """The ranking pool: every open item (unanswered; held and pending-rebuild excluded), as dicts."""
+    return [i.as_dict() for i in live_entries(vault, "open")]
+
+
+def pending_rebuilds(vault):
+    """The approved items waiting for the rebuild phase: [{"id", "note", "instruction"}]."""
+    return [{"id": i.parts()[0], "note": i.rebuild[0], "instruction": i.rebuild[1]}
+            for i in live_entries(vault, "pending-rebuild") if i.rebuild]
+
+
+# ---- prepared decisions: update, answer, resolve-rebuild ----
+
+def _locate(q, vault, item_id):
+    """(section, block) of the live item; Settled when it is in the archive, QueueError when nowhere."""
+    hit = q.find(item_id)
+    if hit:
+        return hit
+    archived = [b for b in parse_blocks(archive_text(vault).split("\n")) if b.id == item_id]
+    if archived:
+        raise Settled(f"already settled: {Item(archived[-1].lines).summary()}")
+    raise QueueError(f"{item_id} is not in the live queue")
+
+
+def update_item(vault, item_id, text=None, ask=None, recommendation=None, reason=None,
+                on_approve=None, on_reject=None, signals=None):
+    """Change an item's prepared lines; return its revision afterwards.
+
+    What answering does (text, ask, recommendation, on-approve, on-reject) changes only while
+    the item is open with no answer recorded, and bumps `rev`. Signals are ranking inputs,
+    not the decision: they change on an open or held item and leave `rev` as it is. A legacy
+    item becomes prepared."""
+    decision = (text, ask, recommendation, reason, on_approve, on_reject)
+    if all(v is None for v in decision + (signals,)):
+        raise QueueError("update names no field to change")
+    q = Queue.read(vault)
+    sec, block = _locate(q, vault, item_id)
+    item = Item(block.lines)
+    state = item.state
+    changes_decision = any(v is not None for v in decision)
+    if changes_decision and (state != "open" or item.answers()):
+        raise Settled(f"already answered: {item.summary()}")
+    if state not in ("open", "held"):
+        raise Settled(f"already answered: {item.summary()}")
+    _prepare(item, recommendation, reason, on_approve, on_reject, signals)
+    if text is not None or ask is not None:
+        item.set_first(_clean(text, "--text") if text is not None else None,
+                       _clean(ask, "--ask") if ask is not None else None)
+    item.rev = item.current_rev + (1 if changes_decision else 0)
+    item.state_line = state
+    _replace_block(sec, block, item.render())
+    q.write(vault)
+    return item.rev
+
+
+def _tail(output, lines=5, width=300):
+    """The last non-empty lines of a command's output, folded to one line."""
+    if isinstance(output, bytes):
+        output = output.decode("utf-8", "replace")
+    kept = [l.strip() for l in (output or "").splitlines() if l.strip()][-lines:]
+    out = " / ".join(kept)
+    return out if len(out) <= width else "..." + out[-(width - 3):]
+
+
+def run_commands(vault, commands, timeout=COMMAND_TIMEOUT, log=None):
+    """Run `commands` in order through the shell from the vault root; stop at the first failure.
+
+    Returns None when every command exited 0, else (command, how, last lines), `how` being
+    `exited N` or `timed out after T s`. `CLAUDE_PLUGIN_ROOT` is set to this plugin when the
+    environment has none, so a prepared command can name the plugin's scripts by it.
+    `log(text)`, when given, receives each command and its output."""
+    env = dict(os.environ)
+    env.setdefault("CLAUDE_PLUGIN_ROOT", PLUGIN_ROOT)
+    posix = os.name == "posix"
+    for cmd in commands:
+        if log:
+            log(f"$ {cmd}")
+        p = subprocess.Popen(cmd, shell=True, cwd=vault, env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, errors="replace",
+                             start_new_session=posix)
+        try:
+            out, _ = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if posix:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            else:
+                p.kill()
+            out, _ = p.communicate()
+            return cmd, f"timed out after {timeout} s", _tail(out)
+        if log and out and out.strip():
+            log(out.rstrip("\n"))
+        if p.returncode != 0:
+            return cmd, f"exited {p.returncode}", _tail(out)
+    return None
+
+
+def answer_item(vault, item_id, verdict, channel, rev=None, day=None, note=None,
+                timeout=COMMAND_TIMEOUT, log=None):
+    """Answer an item approve, reject or hold: the one path ticks and sweeps share. Returns a line.
+
+    Refused with `Settled` when the item is resolved or pending-rebuild, when a hold meets
+    a held item, or when `rev` is given and is not the item's revision. Hold records the
+    answer and leaves the item held. Approve runs `on-approve` (or, for a rebuild action,
+    leaves the item pending-rebuild); reject runs `on-reject` (none: nothing to run). When
+    every command exits 0 the answer is recorded and the item moves to the archive; when one
+    fails, the failure is recorded on the item, its state is unchanged and `CommandFailed`
+    is raised. Commands come only from the item as the queue holds it."""
+    if verdict not in qi.VERDICTS:
+        raise QueueError(f"the answer must be one of {', '.join(qi.VERDICTS)}")
+    if channel not in qi.CHANNELS:
+        raise QueueError(f"--channel must be one of {', '.join(qi.CHANNELS)}")
+    note = _clean(note, "--note") if note and str(note).strip() else ""
+    day = _today(day)
+    q = Queue.read(vault)
+    sec, block = _locate(q, vault, item_id)
+    item = Item(block.lines)
+    state = item.state
+    if state in ("resolved", "pending-rebuild") or (verdict == "hold" and state == "held"):
+        raise Settled(f"already settled: {item.summary()}")
+    if rev is not None and rev != item.current_rev:
+        raise Settled(f"changed since you ticked: now r{item.current_rev}")
+    r = item.current_rev
+    stamp = qi.answer_stamp(day, verdict, channel, r, note)
+    if verdict == "hold" or (verdict == "approve" and item.rebuild):
+        new_state = "held" if verdict == "hold" else "pending-rebuild"
+        if item.prepared:
+            item.record(stamp, state=new_state)
+            _replace_block(sec, block, item.render())
+        else:
+            nb = Block("entry", list(block.lines))
+            _append_to_entry(nb, stamp)
+            _replace_block(sec, block, nb.lines)
+        q.write(vault)
+        if new_state == "held":
+            return f"{item_id} held ({channel} r{r})"
+        return f"{item_id} approved ({channel} r{r}): pending rebuild of {item.rebuild[0]}"
+    if verdict == "approve":
+        if not item.on_approve:
+            raise QueueError(f"{item_id} has no prepared on-approve, so it cannot be approved here: "
+                             f"answer it in a sweep, do the work, then `resolve {item_id} --note`")
+        commands = item.on_approve
+    else:
+        commands = item.on_reject or []
+    failure = run_commands(vault, commands, timeout, log) if commands else None
+    if commands:                                   # a command may have written the queue: read it again
+        q = Queue.read(vault)
+        hit = q.find(item_id)
+        if not hit:
+            raise QueueError(f"{item_id} left the live queue while its commands ran; no answer recorded")
+        sec, block = hit
+        item = Item(block.lines)
+    if failure:
+        cmd, how, tail = failure
+        item.record(qi.failure_stamp(day, verdict, channel, r, cmd, how, tail))
+        _replace_block(sec, block, item.render())
+        q.write(vault)
+        msg = f"{item_id} {verdict} failed: `{cmd}` {how}; the item stays {state}"
+        raise CommandFailed(msg + (f"\n{tail}" if tail else ""))
+    if item.prepared:
+        item.record(stamp, state="resolved")
+        lines = item.render()
+    else:
+        nb = Block("entry", list(block.lines))
+        done = {"approve": "approved", "reject": "rejected"}[verdict]
+        _append_to_entry(nb, f"{stamp} **Resolved {day.isoformat()}:** {done}")
+        lines = nb.lines
+    _archive_block(q, vault, sec, block, lines)
+    return f"{item_id} {verdict} applied ({channel} r{r}): resolved, moved to {ARCHIVE_REL}"
+
+
+def resolve_rebuild(vault, item_id, note, day=None):
+    """Resolve an item the rebuild phase has done: from pending-rebuild to the archive."""
+    note = _clean(note, "--note")
+    q = Queue.read(vault)
+    sec, block = _locate(q, vault, item_id)
+    item = Item(block.lines)
+    state = item.state
+    if state == "resolved":
+        raise Settled(f"already settled: {item.summary()}")
+    if state != "pending-rebuild":
+        raise QueueError(f"{item_id} is {state}, not pending-rebuild")
+    item.record(f"**Resolved {_today(day).isoformat()}:** {note}", state="resolved")
+    _archive_block(q, vault, sec, block, item.render())
+    return f"{item_id} rebuilt: resolved, moved to {ARCHIVE_REL}"
 
 
 def archive_resolved(vault, all_resolved=False):
@@ -596,16 +889,47 @@ def merge_observations(text, vault):
 
 # ---- command line ----
 
+def _prepared_args(p, required_text):
+    """The add/update flags: text and ask, then the prepared fields."""
+    p.add_argument("--text", required=required_text)
+    p.add_argument("--ask", required=required_text)
+    p.add_argument("--recommendation")
+    p.add_argument("--reason")
+    p.add_argument("--on-approve", action="append", dest="on_approve", metavar="CMD")
+    p.add_argument("--on-reject", action="append", dest="on_reject", metavar="CMD")
+    p.add_argument("--signals")
+
+
+def _fields(args):
+    return dict(recommendation=args.recommendation, reason=args.reason, on_approve=args.on_approve,
+                on_reject=args.on_reject, signals=args.signals)
+
+
+def _item_line(d):
+    rec = f"recommend {d['recommendation']}: {d['reason']}" if d["recommendation"] else "no recommendation"
+    sig = " ".join(f"{k}={v}" for k, v in (d["signals"] or {}).items()) or "no signals"
+    return f"{d['id']} r{d['rev']} | {d['text']} | {d['ask']} | {rec} | {sig} | approve: {d['approve']}"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="sweep_queue.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("vault")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add")
     a.add_argument("--type", required=True, dest="type_")
-    a.add_argument("--text", required=True)
-    a.add_argument("--ask", required=True)
+    _prepared_args(a, True)
     a.add_argument("--date")
-    for name in ("hold", "resolve"):
+    u = sub.add_parser("update")
+    u.add_argument("id")
+    _prepared_args(u, False)
+    an = sub.add_parser("answer")
+    an.add_argument("id")
+    an.add_argument("verdict", choices=qi.VERDICTS)
+    an.add_argument("--channel", required=True, choices=qi.CHANNELS)
+    an.add_argument("--rev", type=int)
+    an.add_argument("--note")
+    an.add_argument("--date")
+    for name in ("hold", "resolve", "resolve-rebuild"):
         h = sub.add_parser(name)
         h.add_argument("id", nargs="?" if name == "resolve" else None)
         h.add_argument("--note", required=True)
@@ -615,7 +939,13 @@ def main(argv=None):
     lg = sub.add_parser("log")
     lg.add_argument("--text", required=True)
     lg.add_argument("--date")
-    sub.add_parser("list")
+    ls = sub.add_parser("list")
+    only = ls.add_mutually_exclusive_group()
+    for flag in ("open", "held", "pending"):
+        only.add_argument(f"--{flag}", action="store_true")
+    ls.add_argument("--json", action="store_true")
+    rk = sub.add_parser("ranked")
+    rk.add_argument("--json", action="store_true")
     r = sub.add_parser("archive")
     r.add_argument("--all-resolved", action="store_true")
     args = ap.parse_args(argv)
@@ -625,11 +955,20 @@ def main(argv=None):
         ap.error("--date must be YYYY-MM-DD")
     if args.cmd == "resolve" and (args.id is None) == (args.observation is None):
         ap.error("resolve takes an ID or --observation TEXT, one of them")
+    if args.cmd == "update" and all(v is None for v in [args.text, args.ask, *_fields(args).values()]):
+        ap.error("update names no field to change")
     try:
         if args.cmd == "add":
-            print(add_item(args.vault, args.type_, args.text, args.ask, day))
+            print(add_item(args.vault, args.type_, args.text, args.ask, day, **_fields(args)))
+        elif args.cmd == "update":
+            rev = update_item(args.vault, args.id, args.text, args.ask, **_fields(args))
+            print(f"{args.id} now r{rev}")
+        elif args.cmd == "answer":
+            print(answer_item(args.vault, args.id, args.verdict, args.channel, args.rev, day, args.note, log=print))
         elif args.cmd == "hold":
             print(hold_item(args.vault, args.id, args.note, day))
+        elif args.cmd == "resolve-rebuild":
+            print(resolve_rebuild(args.vault, args.id, args.note, day))
         elif args.cmd == "resolve" and args.observation is not None:
             first = resolve_observation(args.vault, args.observation, args.note, day)
             print(f"observation resolved, moved to {ARCHIVE_REL}: {first}")
@@ -639,11 +978,26 @@ def main(argv=None):
         elif args.cmd == "log":
             print(write_log(args.vault, args.text, day))
         elif args.cmd == "list":
-            for line in live_items(args.vault):
-                print(line)
+            state = ("open" if args.open else "held" if args.held else "pending-rebuild" if args.pending else None)
+            items = live_entries(args.vault, state)
+            if args.json:
+                print(json.dumps([i.as_dict() for i in items], ensure_ascii=False, indent=1))
+            else:
+                for i in items:
+                    print(i.first)
+        elif args.cmd == "ranked":
+            items = ranked_items(args.vault)
+            if args.json:
+                print(json.dumps(items, ensure_ascii=False, indent=1))
+            else:
+                for d in items:
+                    print(_item_line(d))
         else:
             i, o, l = archive_resolved(args.vault, args.all_resolved)
             print(f"archived {i} item(s), {o} observation(s), {l} run log(s) to {ARCHIVE_REL}")
+    except Settled as err:
+        print(f"sweep_queue.py: {err}", file=sys.stderr)
+        sys.exit(3)
     except QueueError as err:
         print(f"sweep_queue.py: {err}", file=sys.stderr)
         sys.exit(1)
