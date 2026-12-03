@@ -26,6 +26,21 @@ file. They are appended to history.jsonl in file-name order (each name starts
 with its timestamp) and the merged files are removed: they are transport, not
 records, and every line they carried now stands in the ledger.
 
+Merging is idempotent per file. The name and sha-256 of every pending file folded
+in is appended to a sidecar, `augment_wiki/history.jsonl.merged` (and
+`augment_wiki/usage.jsonl.merged` for the usage ledger), one `<name> <sha256>` line
+each; the sidecars are append-only. A pending file a sync restores later, same name
+and same bytes, is removed without being appended again. The sidecars must be
+committed and synced together with history.jsonl / usage.jsonl: a clone that lacks
+them would merge a restored file a second time.
+
+History is read leniently. A non-blank line of history.jsonl that is not valid JSON
+is a torn line: the script prints `history.jsonl:<line number>` for each to stderr,
+exits non-zero and does not write the index (the ledger is never rewritten; restore
+the line from git). Blank lines are skipped. A line that is not a JSON object, or has
+no non-empty string `id`, is reported as `LEGACY-REFUSED <line> <problem>` on stdout
+and cannot be compacted; any object with an id is compacted, whatever else it holds.
+
 Usage is the second ledger. augment_wiki/usage.pending/, written by
 `usage_log.py` and the connector, is merged the same way into the append-only
 augment_wiki/usage.jsonl, and each wiki note's index entry is given a `used`
