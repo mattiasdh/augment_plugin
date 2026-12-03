@@ -65,7 +65,7 @@ def main():
     for k, mem in kinds.items():
         write_hub(k, KIND_DESC.get(k, f"All {k} notes."), mem)
     # Views (CONTRACT §12) are generated indexes too, living in augment_wiki/view/; list any that exist.
-    views = [v for v in ("relations", "timeline", "sources")
+    views = [v for v in ("relations", "timeline", "sources", "promotions")
              if os.path.exists(os.path.join(ROOT, f"augment_wiki/view/{v}.md"))]
     out = fm_block(generated_by='augment/gen_hubs.py', generated_at=STAMP, type='"[[hub]]"', status='"#current"') + ["# hub", "",
            "Index of the wiki hub notes (one per Type and per Kind) and views (§12). Generated from `index.jsonl`.", ""]
