@@ -21,7 +21,7 @@ Evidence: a read-only audit of 2026-12-03 (a 19-row table of hand steps and scri
 
 1. Every new ledger line, from any surface (scripts, the Tier 2 runner's `append_history`, the connector's `append_history`), is built or checked against one definition of the current entry shapes, and refused if malformed.
 2. No skill instructs Claude to hand-write JSON into `history.jsonl`, `index.jsonl` or the queue for any of the operations in scope.
-3. A rename (or deletion) is recorded with one command that also repoints every citing note, and conformance fails when any note cites a retired path.
+3. Renames made outside Claude, mostly in Obsidian, are digested by the nightly run without waiting for a sweep: one command records the rename and repoints every citing note, ledger and text, and conformance fails when any note cites a retired path. Deletions stay the person's call.
 4. A sweep is closed with one command: marker, compaction, backlinks, views, conformance, commit, push.
 5. The queue's live items are separated from resolved history, with one id grammar the gates understand.
 6. The proven defects named in sections 3 to 7 are fixed.
@@ -98,11 +98,23 @@ Callers migrated to it: `apply_keywords.py`, `apply_aliases.py`, `undo_run.py`, 
 
 ### 4. `record_rename.py` (C shape)
 
-`record_rename.py <vault> OLD => NEW` for one pair. `--from-detect` lists every `RENAME` finding from `detect_changes.py --json` and writes nothing; Claude presents them at the sweep, and records each pair the person confirms by running the command with that pair (or `--confirm OLD` per pair together with `--from-detect`). There is no interactive prompt, since the Tier 2 runner has no terminal, and no blanket `--yes`. *My call*, so that the record always follows an explicit answer. For each pair:
+**Who records what.** Most moves and renames happen in Obsidian, outside Claude, so the nightly cycle is where they are first seen, and it records them itself when the evidence leaves no doubt. The existing rule, "a missing file is queued, never resolved by the cycle" (`skills/dream/SKILL.md`, `reference/statuses.md` "Renames and deletions"), exists because a deletion and a loss look the same. A rename whose content reappears byte-identical at a new path is neither: nothing was lost, and the hash proves where it went. So the rule is narrowed, not dropped:
 
-1. checks the new file's hash equals the old entry's hash (an edited rename needs `--edited`, which records the new hash and marks the citing notes `#stale`);
+- **Recorded by the nightly cycle, unattended:** a missing source whose hash matches exactly one unindexed file under the same scope path (detect's exact `RENAME`). It is an autonomous write, carrying `auto` and the run id, listed in the queue's Applied-unattended section for the sweep to audit, and revertible by `undo_run.py`.
+- **Recorded by the cycle and its notes rebuilt the same night:** an *edited* rename, one unique candidate keeping at least 80% of the old file's lines in git, when git also shows the move. The new hash is recorded, the citing notes are marked `#stale`, and the cycle's own rebuild phase recompiles them that night. Also autonomous and audited.
+- **Still queued for the person:** an ambiguous rename (several candidates, or an edited rename with no git evidence, as on a shallow clone) and every deletion. Recording these follows the person's answer, as today.
+
+`reference/statuses.md` and `skills/dream/SKILL.md` are rewritten to say this. *My call* on the edited-rename threshold: the 80% that `detect_changes.py` already uses.
+
+**Citation text.** When a rename changes the basename, the command also rewrites the citation in each citing wiki note: the frontmatter `sources:` entry, the `Source: [[...]]` lines under `## Links`, and wikilinks to the old basename in `## Decisions`, through the same scripted frontmatter and line writer `apply_keywords.py` uses, and nothing else in the note. Where Obsidian already updated a link (its "update internal links" setting), the occurrence is skipped. The rewrite is part of the ledger line the command writes, so it is audited and revertible with the rename. This is a scripted, logged edit, not a hand edit of a compiled note, and a later rebuild produces the same text (decided by mdh).
+
+**Interface.**
+
+`record_rename.py <vault> OLD => NEW` records one pair (the sweep's path, for a rename the person confirms). `--from-detect --auto --run <id>` records every exact and git-backed edited rename from `detect_changes.py --json` and lists the rest without writing them (the nightly path). `--from-detect` alone lists and writes nothing. There is no interactive prompt, since the Tier 2 runner has no terminal. For each pair:
+
+1. checks the new file's hash equals the old entry's hash (an edited rename, recognised by `--from-detect` or named with `--edited`, records the new hash and marks the citing notes `#stale`);
 2. appends the old entry (`renamed`, `renamed_to`) and the new entry (old kind, status, processed, produced) through `ledger.py`;
-3. appends every citing wiki note's entry with `compiled_from` repointed, keeping the hash;
+3. appends every citing wiki note's entry with `compiled_from` repointed, keeping the hash, and rewrites the citation text where the basename changed (above); the citing set is the union of the index's `compiled_from` and the source's `produced`;
 4. runs compaction, `sync_source_state.py` and conformance, and prints the result.
 
 `record_rename.py <vault> --deleted OLD --keep|--rebuild|--supersede` records a confirmed deletion with the person's choice for its citing notes, the three options `reference/statuses.md` already sets out: keep the citation as a record of what was read (recorded on each note's ledger entry, so conformance allows it), mark the notes `#stale` for the next cycle to rebuild without it, or mark them for supersession. The command records the choice; it does not make it. Idempotent: a pair already recorded is reported and skipped.
@@ -137,7 +149,7 @@ A sweep that wrote nothing does not commit (the existing rule).
 Every instruction to hand-write ledger JSON, edit the queue tail, or tag a status by hand, for the operations in scope, is replaced by the command:
 
 - `skills/verify/SKILL.md`: rename/deletion step (`record_rename.py`), batch apply with the exact commands and flags (`apply_keywords.py --reason --run`, `dismiss_pairs.py`), queue edits (`queue.py`), close (`verify_close.py`).
-- `skills/dream/SKILL.md`: run marker (`ledger.py` via `run_marker`), status sync, queue reconciliation, the undo claim, the "three files in rules/" count.
+- `skills/dream/SKILL.md`: renames recorded in the drift phase with `record_rename.py --from-detect --auto --run`, ambiguous ones and deletions queued; run marker (`ledger.py` via `run_marker`), status sync, queue reconciliation, the undo claim, the "three files in rules/" count.
 - `skills/process/SKILL.md`, `skills/mint/SKILL.md`: source and wiki entries through `ledger.py` (a small `note_record.py` command wraps the builders for the skill's use).
 - `reference/statuses.md`, `reference/scope-and-index.md`, `rules/surfaces.md` (the Tier 2 and connector rows that name these operations).
 
@@ -159,6 +171,7 @@ Past ledger lines in old shapes are left as they are.
 ## Success criteria
 
 - Conformance on the vault reports the two stale citations as defects before the repair and none after.
+- A rename made in Obsidian is recorded by the next night's run with its citations repointed, and appears in Applied-unattended; only ambiguous renames and deletions reach the sweep.
 - After one week of nightly runs: no hand-written ledger line in the DREAM commits (checked by `ledger.py`'s validation having been the only write path), no `wiki:`-only source, run markers in one shape.
 - The live queue holds only open items; the batch gate fires on an outstanding `CV`, `MB`, `RM` or `SL` id in either form.
 
