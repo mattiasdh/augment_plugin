@@ -69,7 +69,8 @@ only ever feed this advisory view, clearly marked, never the sourced graph.
 """
 import _cli
 import datetime, glob, json, math, os, re, sys
-from _gen_util import write_if_changed, read_note, split_note, links_in, fm_block, stamp
+import ledger
+from _gen_util import write_if_changed, read_note, split_note, links_in, fm_block, stamp, load_queue
 from collections import Counter, defaultdict
 from itertools import combinations
 _cli.help_guard()
@@ -190,7 +191,9 @@ def parse_links(path):
     return targets, contra
 
 
-QUEUE_ITEM = re.compile(r"(?m)^\s*(?:\d+\.|[-*+])\s.*?\b((?:CV|MB|SL)-\d{4}-\d{2}-\d{2}-\d+)\b")
+# A relation proposal only (CV, MB, RM, SL, legacy and new form): a general Q- item is a
+# question, and some stay held for weeks, so it never holds the gate.
+QUEUE_ITEM = re.compile(r"(?m)^\s*(?:\d+\.|[-*+])\s.*?(%s)" % ledger.GATE_ID_RE.pattern)
 QUEUE_SLUG = re.compile(r"`([a-z0-9][a-z0-9-]*)`")
 
 
@@ -222,16 +225,24 @@ def read_queue_pending(root, valid):
     nxt = re.search(r"(?m)^## ", tail)
     if nxt:
         tail = tail[:nxt.start()]
-    outstanding = sorted(set(mm.group(1) for mm in QUEUE_ITEM.finditer(tail)))
-    pending_pairs = {}
-    for line in tail.splitlines():
-        idm = QUEUE_ITEM.match(line)
-        if not idm:
+    # An item is outstanding while it awaits the person's answer. A struck item is
+    # resolved, and one answered with hold is held, which is an answer: neither gates a
+    # new slice (`ledger.item_is_held` reads the marker `queue.py hold` writes and the
+    # legacy stamped notes). The entry decides, so a continuation line of a held item
+    # is held with it.
+    ids, pending_pairs = set(), {}
+    for block in load_queue().parse_blocks(tail.splitlines()):
+        if block.kind == "entry" and (block.struck or ledger.item_is_held(block.text)):
             continue
-        slugs = [s for s in dict.fromkeys(QUEUE_SLUG.findall(line)) if s in valid]
-        if len(slugs) == 2:
-            pending_pairs[frozenset(slugs)] = idm.group(1)
-    return outstanding, pending_pairs
+        for line in block.lines:
+            idm = QUEUE_ITEM.match(line)
+            if not idm or ledger.item_is_struck(line):
+                continue
+            ids.add(idm.group(1))
+            slugs = [s for s in dict.fromkeys(QUEUE_SLUG.findall(line)) if s in valid]
+            if len(slugs) == 2:
+                pending_pairs[frozenset(slugs)] = idm.group(1)
+    return sorted(ids), pending_pairs
 
 
 def main():

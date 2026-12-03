@@ -5,8 +5,9 @@ The scripts rarely change, so a break shows up the day a phase first needs the
 script, and the easy move then is to work around it and forget it. This turns the
 failure itself into the signal: it reads the output of a run, and when a plugin
 script ended in a Python traceback it names the script, the line and the error and
-asks for an item in the queue's System observations with a proposed fix. It never
-edits the plugin and never blocks; the fix still waits for the person's sign-off.
+asks for an observation, logged with `observe.py` (never by editing the queue), with a
+proposed fix. It never edits the plugin and never blocks; the fix still waits for the
+person's sign-off. A subagent is told to report in its result instead.
 
     bug_signal.py --hook        PostToolUse and PostToolUseFailure on Bash: reads the
                                 hook payload on stdin, prints additionalContext or nothing
@@ -34,9 +35,12 @@ def message(text):
     if not err:
         return None
     return (f"AUGMENT BUG: plugin script {last.group(2)}.py failed at line {last.group(3)}: {err}. "
-            "Do not route around it silently. Add an item to the System observations in "
-            "augment_wiki/verify-queue.md: what broke, where (script and line), and a proposed fix, "
-            "with the diff when it is small. The fix itself waits for the person's sign-off; "
+            "Do not route around it silently. Log it from the vault root with: "
+            f'python3 "{HERE}/observe.py" . add --where "{last.group(2)}.py line {last.group(3)}" '
+            '--what "<what broke>" --fix "<proposed fix, the diff when it is small>". '
+            "The next DREAM run merges it into the System observations; never edit the queue file "
+            "by hand. A subagent does not run it: report the failure and the proposed fix in your "
+            "result, and the parent logs it. The fix itself waits for the person's sign-off; "
             "continue with a workaround if one exists and say so in your reply.")
 
 

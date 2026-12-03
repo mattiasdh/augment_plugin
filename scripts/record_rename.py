@@ -530,7 +530,29 @@ def from_detect(vault, auto=False, run=None):
             groups.setdefault(deleting_commit(vault, p), []).append(p)
         for n, (c, paths) in enumerate(groups.items()):
             out += signal_lines(reasons if n == 0 else [], c, paths)
+        if auto:
+            out += queue_signal(vault, reasons, groups, run)
     return out, failures
+
+
+def queue_signal(vault, reasons, groups, run=None):
+    """Queue the exceptional-deletion signal as one `Q` item (`queue.py add`); the lines to print.
+
+    The text names the reasons and the run, the ask gives the restore line of each deleting
+    commit. A queue that cannot be written is reported, never fatal: the signal has
+    already been printed."""
+    from _gen_util import load_queue
+    restore = "; ".join(f"git checkout {c}^ -- " + " ".join(shlex.quote(p) for p in paths)
+                        if c else "git checkout HEAD -- " + " ".join(shlex.quote(p) for p in paths)
+                        for c, paths in groups.items())
+    text = "Exceptional deletion recorded" + (f" by {run}" if run else "") + ": " + "; ".join(reasons)
+    ask = (f"Keep the deletion, or restore the files ({restore}) and run record_rename.py <vault> "
+           "--restore PATH for each restored path.")
+    q = load_queue()
+    try:
+        return [f"  queued as {q.add_item(vault, 'Q', text, ask)}"]
+    except (OSError, ValueError, q.QueueError) as err:
+        return [f"  not queued: {err}"]
 
 
 def post(vault):

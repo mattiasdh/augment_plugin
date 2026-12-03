@@ -333,7 +333,9 @@ def main():
         if was.returncode == 0:
             qp = os.path.join(ROOT, "augment_wiki/verify-queue.md")
             now = open(qp, encoding="utf-8").read() if os.path.exists(qp) else ""
-            id_re = re.compile(r"\b(?:CV|MB|SL|RM)-\d{4}-\d{2}-\d{2}-\d+\b")
+            ap = os.path.join(ROOT, "augment_wiki/verify-queue.archive.md")   # a resolved item moves here
+            now += open(ap, encoding="utf-8").read() if os.path.exists(ap) else ""
+            id_re = re.compile(r"\b(?:CV|MB|SL|RM)-(?:\d{4}-\d{2}-\d{2}|\d{6})-\d+\b")
             gone = sorted(set(id_re.findall(was.stdout)) - set(id_re.findall(now)))
             if gone:
                 advisories.append(

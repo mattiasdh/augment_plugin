@@ -14,6 +14,7 @@ never rewritten, so lines already in it are read against the legacy schemas
     append(vault, entries)   all or nothing: one write, flushed and fsynced, under a lock
     source_entry(...), wiki_entry(...), run_marker(...)   builders
     queue_id(...), QUEUE_ID_RE, GATE_ID_RE                the queue-id grammar
+    item_is_struck(...), item_is_held(...)                a queue item's state, as `queue.py` writes it
 """
 import json
 import os
@@ -401,3 +402,53 @@ def queue_id(type_, day, existing):
     prefix = f"{type_}-{day.strftime('%y%m%d')}-"
     used = [int(i[len(prefix):]) for i in existing if i.startswith(prefix) and i[len(prefix):].isdigit()]
     return f"{prefix}{max(used, default=0) + 1}"
+
+
+# ---- queue item state ----
+#
+# A queue item is one bullet in the curated tail of augment_wiki/verify-queue.md:
+# `- <ID> | <text> | <ask>` followed by stamped notes. `queue.py` writes the notes below;
+# the legacy items the person and the sweeps wrote by hand carry the same stamp.
+
+_BULLET = r"(?:\d+\.|[-*+])\s+"
+_STAMP = re.compile(r"\*\*(\d{4}-\d{2}-\d{2}) \(VERIFY, person\)(:\*\*|: held\*\*)")
+_HOLD_WORD = re.compile(r"\W*(?:held|hold)\b", re.I)
+
+
+def hold_stamp(day):
+    """The machine-readable hold marker for `day` (a date): `**YYYY-MM-DD (VERIFY, person): held**`."""
+    return f"**{day.isoformat()} (VERIFY, person): held**"
+
+
+def note_stamp(day):
+    """The stamp of a plain answer, `**YYYY-MM-DD (VERIFY, person):**`."""
+    return f"**{day.isoformat()} (VERIFY, person):**"
+
+
+def item_is_struck(line):
+    """True when a queue item's first line is struck through: `- ~~...~~ **Resolved ...**`.
+
+    The item text opens with `~~` (after the bullet) and a closing `~~` follows. A struck
+    item is resolved history, never outstanding."""
+    m = re.match(r"\s*(?:%s)?(.*)" % _BULLET, line)
+    rest = m.group(1).lstrip() if m else line
+    return rest.startswith("~~") and "~~" in rest[2:]
+
+
+def item_is_held(text):
+    """True when the person's latest stamped note on this item answered hold.
+
+    `text` is the item's whole entry (its first line and any continuation). The newest
+    stamp decides, so an item held weeks ago and asked again is open again. A stamp is
+    the marker `queue.py hold` writes (`**YYYY-MM-DD (VERIFY, person): held** <note>`), or,
+    for the legacy items, `**YYYY-MM-DD (VERIFY, person):** <note>` whose note opens with
+    `hold` or `held`. A struck item is not held; it is resolved."""
+    if item_is_struck(text.lstrip().splitlines()[0] if text.strip() else ""):
+        return False
+    stamps = list(_STAMP.finditer(text))
+    if not stamps:
+        return False
+    last = stamps[-1]
+    if last.group(2) == ": held**":
+        return True
+    return bool(_HOLD_WORD.match(text[last.end():]))

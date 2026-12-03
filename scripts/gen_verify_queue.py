@@ -6,12 +6,16 @@ The queue is a CURRENT-STATE dashboard, not an append log. Everything above the
 regenerated from index.jsonl on every run, so those numbers are never stale.
 Everything from the marker down is CURATED: the live judgement items DREAM
 reconciles each run (dropping what VERIFY resolved), plus the previous run's
-log. That curated tail is preserved untouched. Run from the vault root.
+log. That curated tail is preserved as it stands, with three exceptions, all owned by
+`queue.py`: an entry whose id is already in `verify-queue.archive.md` is not carried
+(nothing archived is resurrected), every run-log entry but the latest moves to the
+archive, and the pending files in `augment_wiki/observations.pending/` (written by
+`observe.py`) are merged into `## System observations` and deleted. Run from the vault root.
 """
 import _cli
 import glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _gen_util import stamp, load_config, scope_of, governing_rule, undecided_folders, display_path, source_path
+from _gen_util import stamp, load_queue, load_config, scope_of, governing_rule, undecided_folders, display_path, source_path
 from detect_changes import is_source_entry, likely_rename, edited_rename, resolve
 from collections import Counter
 
@@ -397,7 +401,13 @@ def main():
             tail = s[m.start():]
     if not tail:
         tail = MARK + "\n\n(none)\n"
+    Q = load_queue()
+    tail = Q.drop_archived(tail, ROOT)
+    tail = Q.trim_run_log(tail, ROOT)
+    tail, merged = Q.merge_observations(tail, ROOT)
     open(QUEUE, "w", encoding="utf-8").write("\n".join(H) + tail)
+    for f in merged:       # only once the merged tail is on disk, so an interrupted run loses nothing
+        os.remove(f)
     backlog_total = sum(len(missing) for _, missing, _ in backlog_rows)
     print(f"verify-queue header regenerated: {len(notes)} notes, {len(unlinked)} unlinked, "
           f"{len(undecl)} undeclared, {len(pending)} folders awaiting a decision, "

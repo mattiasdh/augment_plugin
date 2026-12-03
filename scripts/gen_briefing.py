@@ -33,6 +33,7 @@ from collections import defaultdict
 _cli.help_guard()
 
 import _memory as M
+import ledger
 from _gen_util import context_of, load_config, skills_root, split_note
 import record_write as R
 
@@ -322,8 +323,8 @@ def queue_items(root):
     body = re.split(r"\n## ", sec[1], maxsplit=1)[0]
     out = []
     for ln in body.splitlines():
-        m = re.match(r"^- (Q-\d{4}-\d+)\s*\|\s*(.*)$", ln)
-        if m:
+        m = re.match(r"^- (\S+)\s*\|\s*(.*)$", ln)
+        if m and ledger.QUEUE_ID_RE.fullmatch(m.group(1)):
             parts = [x.strip() for x in m.group(2).split("|")]
             out.append({"id": m.group(1), "item": parts[0][:400], "ask": (parts[-1] if len(parts) > 1 else "")[:300],
                         "link": f"{QUEUE}#Queued for confirmation"})
