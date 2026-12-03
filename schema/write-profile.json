@@ -180,7 +180,7 @@
       },
       "when": [
         {"if": {"state": ["linked"]}, "patterns": {"item_hash": "^(?:[0-9a-f]{8})?$"}},
-        {"if": {"state": ["moved"]}, "required": ["to"]}
+        {"if": {"state": ["moved"]}, "patterns": {"item_hash": "^(?:[0-9a-f]{8})?$"}, "required": ["to"]}
       ]
     },
     "tooling": {
