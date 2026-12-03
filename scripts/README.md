@@ -34,6 +34,9 @@ Deterministic implementations, **run and never read into context**. Every one ta
 | `source_write.py` | The only writer into a person's source: `set` a system key (`augment:` limited to the four statuses, `created:`, `updated:`, `assisted_by:`), hash-checked to stay unchanged, or add a `callout`, checked to alter no existing text. Both tiers use it. |
 | `migrate_hash_v2.py` | One-time: re-stamps a vault's ledger from the pre-v2026-09-24 hash to the frontmatter-excluding one. Dry run by default; refuses while any source has drifted. |
 | `verify_queue.py` | Owns the curated tail of `verify-queue.md`: `add --type --text --ask` (prints the id), `hold ID --note`, `resolve ID --note` (moves the item to `verify-queue.archive.md`), `list`, `archive [--all-resolved]`. Never edit the tail by hand. |
+| `run_marker.py` | Writes one run marker (`<op>_run`: id `<op>-run-<date>`, `ran`, never `date`) through `ledger.py`; `--field k=v`, `--phases JSON`. Prints the id. |
+| `note_record.py` | Appends one source (`source --id --kind --hash --status --processed --produced ...`) or wiki-note (`wiki --rel --note [--auto --run --set k=v]`) ledger line with the `ledger.py` builders; refused whole when the write profile would refuse it. `--dry-run` prints without writing. |
+| `verify_close.py` | Closes a sweep: freshness, compaction, source state, views and conformance (stops on a defect unless `--accept-defect`), queue archive, the `verify_run` marker, then commits `VERIFY <date>: <summary>` with `--trailer` lines and pushes to `--branch` (default `main`; a rejected push is fetched and merged, never rebased, up to 4 tries). `--no-push` stops after the commit. A sweep that wrote nothing commits nothing. |
 | `observe.py` | Logs a System observation (`add --where --what --fix`) as a pending file that `gen_verify_queue.py` merges into the queue; a subagent reports it in its result instead. |
 
 ## Generators

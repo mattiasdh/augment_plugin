@@ -16,7 +16,8 @@ Tools:
   run_script      one script from this directory, by name, with an argument list,
                   cwd fixed to the vault, no shell. Pass the vault as ".".
   append_history  JSON objects appended to augment_wiki/history.jsonl, one per
-                  line, validated first and written byte-exactly.
+                  line, validated against the write profile (`ledger.py`, one
+                  shape per kind) and written all or nothing.
   scratch_write   a working file outside the vault (a draft for rewrite_check,
                   say), passed to a script afterwards as `scratch/<name>`.
 
@@ -138,21 +139,14 @@ def tool_append_history(args):
     entries = args.get("entries")
     if not isinstance(entries, list) or not entries:
         return "REFUSED: entries must be a non-empty list of objects", True
-    for i, e in enumerate(entries):
-        if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
-            return f"REFUSED: entry {i} is not an object with a string id; nothing written", True
-    path = os.path.join(vault, "augment_wiki", "history.jsonl")
-    with open(path, "rb") as f:
-        f.seek(0, 2)
-        size = f.tell()
-        if size:
-            f.seek(size - 1)
-            last = f.read(1)
-    data = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries).encode("utf-8")
-    with open(path, "ab") as f:
-        if size and last != b"\n":
-            f.write(b"\n")
-        f.write(data)
+    try:
+        import ledger          # stdlib-only, so the runner stays so; the one writer and its profile
+    except Exception as e:     # a missing profile must refuse the write, not crash the server
+        return f"REFUSED: the write profile could not be loaded ({type(e).__name__}: {e}); nothing written", True
+    try:
+        ledger.append(vault, entries)
+    except ledger.LedgerError as e:
+        return "REFUSED: nothing written. " + "; ".join(e.problems), True
     return f"appended {len(entries)} entr{'y' if len(entries) == 1 else 'ies'} to augment_wiki/history.jsonl; run compact_index next", False
 
 
@@ -182,7 +176,7 @@ TOOLS = [
                      "required": ["script"]},
      "fn": tool_run_script},
     {"name": "append_history",
-     "description": "Append entries to augment_wiki/history.jsonl, the append-only ledger, one JSON object per line. Each entry needs a string id. Always follow with run_script compact_index.",
+     "description": "Append entries to augment_wiki/history.jsonl, the append-only ledger, one JSON object per line. Each entry must meet the write profile for its kind (a run marker has `ran`, never `date`); one bad entry refuses the whole call and names each problem. Always follow with run_script compact_index.",
      "inputSchema": {"type": "object",
                      "properties": {"entries": {"type": "array", "items": {"type": "object"}}},
                      "required": ["entries"]},

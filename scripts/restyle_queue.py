@@ -3,11 +3,11 @@
 
 While a pass is open, state is one `restyle` entry in the index holding the ordered
 `pending` list, the `done` list and the `batch` size. Every write goes to
-`history.jsonl` first and the index is refreshed by compaction, like any other entry:
-mid-pass this is the only record of which notes have been rebuilt, so losing it would
-cost the pass. Once the queue empties, that stops being true, since the per-note
-history lines and the `restyle_run` markers hold the same answer; `close` therefore
-retires the id out of the index rather than leaving a summary behind to go stale.
+`history.jsonl` first, through `ledger.append` (the write profile's `tooling` shape), and
+the index is refreshed by compaction, like any other entry: mid-pass this is the only
+record of which notes have been rebuilt, so losing it would cost the pass. Once the queue empties, that stops being true, since
+the per-note history lines and the `restyle_run` markers hold the same answer; `close`
+therefore retires the id out of the index rather than leaving a summary behind to go stale.
 
 Scheduling deliberately does NOT use `#stale`. That status means a note's sources
 moved (CONTRACT §5); borrowing it here would make phase 1 of every later cycle report
@@ -23,6 +23,8 @@ drift that does not exist.
 import _cli
 import datetime, json, os, sys
 _cli.help_guard()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger
 
 TODAY = datetime.date.today().isoformat()
 TYPES = ("concept", "entity", "tension")     # themes are generated, hubs and views too
@@ -56,10 +58,13 @@ def load(root):
 
 
 def save(root, q):
-    """Append to history. The caller runs compact_index.py to project it into the index."""
-    _, hist = paths(root)
-    with open(hist, "a", encoding="utf-8") as f:
-        f.write(json.dumps(q, ensure_ascii=False) + "\n")
+    """Append to history through `ledger.append`, which refuses a line the write profile
+    would not take (naming each problem) before anything is written. The caller runs
+    compact_index.py to project it into the index."""
+    try:
+        ledger.append(root, [q])
+    except ledger.LedgerError as e:
+        sys.exit("error: the ledger refused the restyle line, nothing written:\n  " + "\n  ".join(e.problems))
 
 
 def order(entries):

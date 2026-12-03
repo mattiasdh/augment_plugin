@@ -1,0 +1,448 @@
+"""run_marker.py, note_record.py, verify_close.py, the runner's validated append, and restyle's ledger writes."""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+import ledger
+import runner_mcp
+from conftest import NOTE_ID, SCRIPTS, SOURCE_ID, commit, git
+
+NOTE_LINKS = """
+## Links
+- related [[another-concept]]
+  Why: the fixture needs one link.
+  Source: [[sample-source]]
+"""
+
+
+def run(script, *args, check=False, env=None, cwd=None):
+    r = subprocess.run([sys.executable, str(SCRIPTS / script), *map(str, args)], capture_output=True,
+                       text=True, env=env, cwd=cwd)
+    if check:
+        assert r.returncode == 0, r.stdout + r.stderr
+    return r
+
+
+def ledger_lines(v):
+    p = v / "augment_wiki" / "history.jsonl"
+    return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def markers(v, kind="verify_run"):
+    return [e for e in ledger_lines(v) if e.get("kind") == kind]
+
+
+# ---- the runner ----
+
+@pytest.fixture
+def runner_vault(tmp_vault, monkeypatch):
+    monkeypatch.setenv("AUGMENT_VAULT", str(tmp_vault))
+    return tmp_vault
+
+
+def test_runner_refuses_invalid_entry(runner_vault):
+    before = (runner_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    text, is_error = runner_mcp.tool_append_history({"entries": [{"id": "x"}]})
+    assert is_error and text.startswith("REFUSED")
+    assert "nothing written" in text
+    assert (runner_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+def test_runner_refuses_whole_call_naming_each_problem(runner_vault):
+    before = (runner_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    good = {"id": "verify-run-2026-12-03", "kind": "verify_run", "ran": "2026-12-03"}
+    bad = {"id": "verify-run-2026-12-04", "kind": "verify_run", "ran": "2026-12-04", "date": "2026-12-04"}
+    text, is_error = runner_mcp.tool_append_history({"entries": [good, bad, "text"]})
+    assert is_error
+    assert "entry 2" in text and "'date' is not written" in text
+    assert "entry 3" in text and "not a JSON object" in text
+    assert (runner_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+def test_runner_appends_valid_entries(runner_vault):
+    good = {"id": "verify-run-2026-12-03", "kind": "verify_run", "ran": "2026-12-03 10:00"}
+    text, is_error = runner_mcp.tool_append_history({"entries": [good]})
+    assert not is_error, text
+    assert ledger_lines(runner_vault)[-1] == good
+    assert not (runner_vault / ledger.LOCK).exists()
+
+
+def _imports(path):
+    import ast
+    names = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def test_runner_and_ledger_stay_stdlib_only():
+    stdlib = {"json", "os", "re", "time", "subprocess", "sys", "tempfile"}
+    assert _imports(SCRIPTS / "ledger.py") <= stdlib
+    # the runner reaches the writer and, for the status probe and the bug signal, optional siblings
+    assert _imports(SCRIPTS / "runner_mcp.py") <= stdlib | {"ledger", "yaml", "bug_signal"}
+
+
+# ---- run_marker.py ----
+
+def test_run_marker_cli_one_shape(tmp_vault):
+    r = run("run_marker.py", tmp_vault, "verify", "--ran", "2026-12-03 10:30", "--field", "summary=weekly",
+            "--field", "items=3", "--phases", '{"queue": "done"}')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "verify-run-2026-12-03"
+    e = markers(tmp_vault)[-1]
+    assert e["kind"] == "verify_run" and e["ran"] == "2026-12-03 10:30" and "date" not in e
+    assert e["summary"] == "weekly" and e["items"] == 3 and e["phases"] == {"queue": "done"}
+    assert ledger.validate(e) == []
+
+
+def test_run_marker_cli_letters_a_second_marker_and_defaults_ran(tmp_vault):
+    run("run_marker.py", tmp_vault, "dream", "--ran", "2026-12-03", check=True)
+    r = run("run_marker.py", tmp_vault, "dream", "--ran", "2026-12-03", check=True)
+    assert r.stdout.strip() == "dream-run-2026-12-03b"
+    r = run("run_marker.py", tmp_vault, "process", check=True)
+    e = markers(tmp_vault, "process_run")[-1]
+    assert e["ran"][:10] == r.stdout.strip()[len("process-run-"):][:10]
+    assert "date" not in e
+
+
+def test_run_marker_cli_refuses_bad_ran_and_field_that_sets_a_core_key(tmp_vault):
+    before = (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    r = run("run_marker.py", tmp_vault, "verify", "--ran", "yesterday")
+    assert r.returncode == 1 and "ran" in r.stderr
+    r = run("run_marker.py", tmp_vault, "verify", "--ran", "2026-12-03", "--field", "date=2026-12-03")
+    assert r.returncode == 1 and "'date' is not written" in r.stderr
+    r = run("run_marker.py", tmp_vault, "verify", "--ran", "2026-12-03", "--field", "id=x")
+    assert r.returncode != 0
+    assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+# ---- note_record.py ----
+
+def test_note_record_source(tmp_vault):
+    r = run("note_record.py", tmp_vault, "source", "--id", "notes/10-19 Practice/new-source.md", "--kind", "note",
+            "--hash", "deadbeef", "--status", "processed", "--processed", "2026-12-03",
+            "--produced", NOTE_ID, "--note", "first pass", "--run", "process-run-2026-12-03")
+    assert r.returncode == 0, r.stdout + r.stderr
+    e = ledger_lines(tmp_vault)[-1]
+    assert e == {"id": "notes/10-19 Practice/new-source.md", "kind": "note", "hash": "deadbeef",
+                 "status": "processed", "processed": "2026-12-03", "produced": [NOTE_ID],
+                 "note": "first pass", "run": "process-run-2026-12-03"}
+
+
+def test_note_record_source_excluded_with_set(tmp_vault):
+    r = run("note_record.py", tmp_vault, "source", "--id", "notes/10-19 Practice/skip.md", "--kind", "note",
+            "--hash", "deadbeef", "--status", "excluded", "--set", "declared=2026-12-03")
+    assert r.returncode == 0, r.stdout + r.stderr
+    e = ledger_lines(tmp_vault)[-1]
+    assert e["status"] == "excluded" and e["declared"] == "2026-12-03"
+    assert "processed" not in e and "produced" not in e
+
+
+def test_note_record_wiki_carries_state_and_stamps_the_write(tmp_vault):
+    r = run("note_record.py", tmp_vault, "wiki", "--rel", NOTE_ID, "--note", "rebuilt", "--auto",
+            "--run", "dream-run-2026-12-03", "--set", "flags=2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    e = ledger_lines(tmp_vault)[-1]
+    assert e["id"] == NOTE_ID and e["note"] == "rebuilt" and e["auto"] is True
+    assert e["run"] == "dream-run-2026-12-03" and e["flags"] == 2
+    assert e["compiled_from"][0]["source"] == SOURCE_ID and e["title"].startswith("Sample concept")
+
+
+def test_note_record_refuses_an_invalid_entry_and_writes_nothing(tmp_vault):
+    before = (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    r = run("note_record.py", tmp_vault, "source", "--id", "notes/x.md", "--kind", "bogus", "--hash", "nothex",
+            "--status", "processed", "--processed", "2026-12-03")
+    assert r.returncode == 1
+    assert "kind" in r.stderr and "hash" in r.stderr
+    assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+def test_note_record_dry_run_prints_and_writes_nothing(tmp_vault):
+    before = (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    r = run("note_record.py", tmp_vault, "wiki", "--rel", NOTE_ID, "--note", "x", "--dry-run")
+    assert r.returncode == 0
+    assert json.loads(r.stdout)["id"] == NOTE_ID
+    assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+# ---- restyle_queue.py ----
+
+def test_restyle_writes_valid_lines(tmp_vault):
+    before = len(ledger_lines(tmp_vault))
+    run("restyle_queue.py", tmp_vault, "init", "--batch", "5", check=True)
+    run("restyle_queue.py", tmp_vault, "batch", "7", check=True)
+    run("restyle_queue.py", tmp_vault, "done", NOTE_ID, check=True)
+    run("restyle_queue.py", tmp_vault, "close", check=True)
+    new = ledger_lines(tmp_vault)[before:]
+    assert [e["id"] for e in new] == ["restyle"] * 4
+    for e in new:
+        assert ledger.validate(e) == [], e
+    assert new[-1]["retired"] is True
+    assert not (tmp_vault / ledger.LOCK).exists()
+
+
+def test_restyle_refuses_a_queue_the_profile_would_refuse(tmp_vault):
+    hist = tmp_vault / "augment_wiki" / "history.jsonl"
+    with open(hist, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": "restyle", "kind": "restyle", "declared": "2026-12-01", "batch": 5,
+                            "pending": [NOTE_ID], "done": [], "stray": 1}) + "\n")
+    before = hist.read_bytes()
+    r = run("restyle_queue.py", tmp_vault, "batch", "9")
+    assert r.returncode != 0 and "stray" in (r.stdout + r.stderr)
+    assert hist.read_bytes() == before
+
+
+# ---- verify_close.py ----
+
+def setup_remote(v, tmp_path):
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    git(v, "remote", "add", "origin", str(remote))
+    git(v, "push", "-q", "origin", "HEAD:main")
+    return remote
+
+
+def clone(remote, dest):
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(remote), str(dest)], check=True)
+    git(dest, "config", "user.email", "o@example.com")
+    git(dest, "config", "user.name", "o")
+    git(dest, "config", "commit.gpgsign", "false")
+    return dest
+
+
+@pytest.fixture
+def closable(tmp_repo_vault, tmp_path):
+    """A clean vault: conformance passes, a bare remote holds `main`, nothing to commit but regeneration."""
+    v = tmp_repo_vault
+    note = v / NOTE_ID
+    text = note.read_text(encoding="utf-8")
+    assert NOTE_LINKS.strip() in text
+    note.write_text(text.replace(NOTE_LINKS, ""), encoding="utf-8")
+    commit(v, "drop the dangling link")
+    setup_remote(v, tmp_path)
+    return v
+
+
+def remote_of(v):
+    return v.parent / "remote.git"
+
+
+def seed_defect(v):
+    """A dangling relationship link: conformance reports it as a defect."""
+    note = v / NOTE_ID
+    note.write_text(note.read_text(encoding="utf-8") + NOTE_LINKS, encoding="utf-8")
+    commit(v, "seed a defect")
+    git(v, "push", "-q", "origin", "HEAD:main")
+
+
+def close(v, *args, **kw):
+    return run("verify_close.py", v, "--summary", "weekly sweep", *args, **kw)
+
+
+def head_message(v):
+    return git(v, "log", "-1", "--format=%B").strip()
+
+
+def remote_head(remote, branch="main"):
+    return subprocess.run(["git", "--git-dir", str(remote), "rev-parse", branch], capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+
+def test_close_pushes_branch(closable):
+    before = remote_head(remote_of(closable))
+    r = close(closable, "--trailer", "Claude-Session: https://example.com/s/1")
+    assert r.returncode == 0, r.stdout + r.stderr
+    after = remote_head(remote_of(closable))
+    assert after != before and after == git(closable, "rev-parse", "HEAD").strip()
+    msg = head_message(closable)
+    assert msg.startswith("VERIFY ") and ": weekly sweep" in msg.splitlines()[0]
+    assert msg.splitlines()[1] == "" and msg.splitlines()[2] == "Claude-Session: https://example.com/s/1"
+    (m,) = markers(closable)
+    assert m["id"].startswith("verify-run-") and m["summary"] == "weekly sweep" and "date" not in m
+    assert "accepted_defects" not in m
+    assert git(closable, "status", "--porcelain").strip() == ""
+    assert not (closable / ledger.LOCK).exists()
+
+
+def test_close_trailer_repeatable_and_newline_escape(closable):
+    r = close(closable, "--trailer", "Co-Authored-By: A <a@example.com>", "--trailer",
+              "Claude-Session: s\\nExtra: line")
+    assert r.returncode == 0, r.stdout + r.stderr
+    body = head_message(closable).splitlines()[2:]
+    assert body == ["Co-Authored-By: A <a@example.com>", "Claude-Session: s", "Extra: line"]
+
+
+def test_close_stops_on_defect_before_marker(closable):
+    seed_defect(closable)
+    head = git(closable, "rev-parse", "HEAD").strip()
+    r = close(closable)
+    assert r.returncode == 1
+    assert "dangling relationship link" in r.stdout
+    assert markers(closable) == []
+    assert git(closable, "rev-parse", "HEAD").strip() == head
+    assert remote_head(remote_of(closable)) == head
+
+
+def test_close_accept_defect_recorded(closable):
+    seed_defect(closable)
+    r = close(closable, "--accept-defect", "dangling relationship link [[another-concept]] -- the target is minted next week")
+    assert r.returncode == 0, r.stdout + r.stderr
+    (m,) = markers(closable)
+    assert m["accepted_defects"] == ["dangling relationship link [[another-concept]] -- the target is minted next week"]
+    assert head_message(closable).startswith("VERIFY ")
+    assert remote_head(remote_of(closable)) == git(closable, "rev-parse", "HEAD").strip()
+
+
+def test_close_unmatched_accept_is_not_recorded_and_does_not_excuse(closable):
+    seed_defect(closable)
+    r = close(closable, "--accept-defect", "some other defect -- reason")
+    assert r.returncode == 1
+    assert markers(closable) == []
+    assert "matched no defect" in r.stdout + r.stderr
+
+
+def test_close_retries_after_reject(closable, tmp_path):
+    other = clone(remote_of(closable), tmp_path / "other")
+    (other / "notes").mkdir(exist_ok=True)
+    (other / "notes" / "elsewhere.md").write_text("# Elsewhere\n\nInvented.\n", encoding="utf-8")
+    commit(other, "a note from another side")
+    hook = closable / ".git" / "hooks" / "pre-push"
+    flag = tmp_path / "pushed-once"
+    hook.write_text(f"#!/bin/sh\nif [ ! -e '{flag}' ]; then touch '{flag}'; git -C '{other}' push -q origin HEAD:main; fi\nexit 0\n")
+    hook.chmod(0o755)
+    r = close(closable)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert flag.exists()
+    assert "merge" in r.stdout.lower()
+    assert remote_head(remote_of(closable)) == git(closable, "rev-parse", "HEAD").strip()
+    assert (closable / "notes" / "elsewhere.md").exists()
+    assert len(git(closable, "log", "-1", "--format=%P").split()) == 2      # a merge commit, not a rebase
+
+
+def test_close_merge_conflict_stops_and_leaves_the_merge(closable, tmp_path):
+    other = clone(remote_of(closable), tmp_path / "other")
+    (other / "augment_wiki" / "search.json").write_text("{\"theirs\": true}\n", encoding="utf-8")
+    commit(other, "a clashing file")
+    hook = closable / ".git" / "hooks" / "pre-push"
+    hook.write_text(f"#!/bin/sh\ngit -C '{other}' push -q origin HEAD:main 2>/dev/null\nexit 0\n")
+    hook.chmod(0o755)
+    r = close(closable)
+    assert r.returncode == 1
+    assert "git merge --abort" in r.stdout + r.stderr
+    assert (closable / ".git" / "MERGE_HEAD").exists()
+
+
+def test_close_gives_up_after_four_attempts(closable, tmp_path):
+    other = clone(remote_of(closable), tmp_path / "other")
+    hook = closable / ".git" / "hooks" / "pre-push"
+    counter = tmp_path / "n"
+    hook.write_text(f"#!/bin/sh\necho x >> '{counter}'\nn=$(wc -l < '{counter}')\ncd '{other}' && echo $n > c$n.txt && git add -A && git commit -q -m c$n && git push -q origin HEAD:main\nexit 0\n")
+    hook.chmod(0o755)
+    r = close(closable)
+    assert r.returncode == 1
+    assert len(counter.read_text().split()) == 4
+    assert "4" in r.stdout + r.stderr
+
+
+def test_close_nothing_to_commit(closable):
+    assert close(closable).returncode == 0
+    head = git(closable, "rev-parse", "HEAD").strip()
+    n = len(ledger_lines(closable))
+    r = close(closable)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "nothing to commit" in r.stdout.lower()
+    assert git(closable, "rev-parse", "HEAD").strip() == head
+    assert len(ledger_lines(closable)) == n              # no marker for a close that wrote nothing
+
+
+def test_close_refuses_when_behind(closable, tmp_path):
+    other = clone(remote_of(closable), tmp_path / "other")
+    (other / "notes" / "elsewhere.md").write_text("# Elsewhere\n\nInvented.\n", encoding="utf-8")
+    commit(other, "ahead of the clone")
+    git(other, "push", "-q", "origin", "HEAD:main")
+    r = close(closable)
+    assert r.returncode == 1
+    assert "BEHIND" in r.stdout + r.stderr
+    assert markers(closable) == []
+
+
+def test_close_refuses_without_a_reachable_remote_unless_no_push(closable):
+    git(closable, "remote", "set-url", "origin", str(closable / "no-such-remote"))
+    r = close(closable)
+    assert r.returncode == 1 and "cannot confirm" in (r.stdout + r.stderr).lower()
+    assert markers(closable) == []
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(markers(closable)) == 1
+    assert head_message(closable).startswith("VERIFY ")
+
+
+def test_close_no_push_commits_only(closable):
+    before = remote_head(remote_of(closable))
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert remote_head(remote_of(closable)) == before
+    assert head_message(closable).startswith("VERIFY ")
+
+
+def test_close_pushes_to_a_named_branch(closable):
+    git(closable, "push", "-q", "origin", "HEAD:refs/heads/sweeps")    # freshness needs the branch to exist
+    r = close(closable, "--branch", "sweeps")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert remote_head(remote_of(closable), "sweeps") == git(closable, "rev-parse", "HEAD").strip()
+
+
+def test_close_refuses_to_commit_a_lock_file(closable):
+    (closable / "augment_wiki" / ".ledger.lock").write_text("1234 now\n", encoding="utf-8")
+    head = git(closable, "rev-parse", "HEAD").strip()
+    r = close(closable)
+    assert r.returncode == 1 and ".lock" in r.stdout + r.stderr
+    assert git(closable, "rev-parse", "HEAD").strip() == head
+    assert markers(closable) == []                                  # refused before the marker, not after
+    assert git(closable, "diff", "--cached", "--name-only").strip() == ""
+
+
+def test_close_untracked_note_alone_is_nothing_to_commit(closable):
+    assert close(closable).returncode == 0
+    inbox = closable / "notes" / "_inbox"          # out of scope in the fixture config, so no view changes
+    inbox.mkdir()
+    (inbox / "unrelated.md").write_text("# Unrelated\n\nInvented.\n", encoding="utf-8")
+    r = close(closable)
+    assert r.returncode == 0 and "nothing to commit" in r.stdout.lower()
+    assert len(markers(closable)) == 1
+
+
+def test_close_stages_frontmatter_edits_and_new_wiki_files_only(closable):
+    stray = closable / "notes" / "10-19 Practice" / "unrelated.md"
+    stray.write_text("# Unrelated\n\nInvented.\n", encoding="utf-8")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    changed = git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert "augment_wiki/history.jsonl" in changed and "augment_wiki/search.json" in changed
+    assert "notes/10-19 Practice/unrelated.md" not in changed
+    assert "notes/10-19 Practice/sample-source.md" in changed       # sync_source_state's frontmatter lines
+    assert git(closable, "status", "--porcelain").strip() == "?? \"notes/10-19 Practice/unrelated.md\""
+
+
+def test_close_archives_resolved_queue_items(closable):
+    q = closable / "augment_wiki" / "verify-queue.md"
+    run("verify_queue.py", closable, "add", "--type", "Q", "--text", "a question", "--ask", "decide", check=True)
+    qid = run("verify_queue.py", closable, "list", check=True).stdout.split("|")[0].strip().lstrip("- ").strip()
+    run("verify_queue.py", closable, "resolve", qid, "--note", "done", check=True)
+    commit(closable, "queue work")
+    git(closable, "push", "-q", "origin", "HEAD:main")
+    r = close(closable)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "archived" in r.stdout
+
+
+def test_close_help_and_usage(closable):
+    assert run("verify_close.py", "--help").returncode == 0
+    r = run("verify_close.py", closable)          # no --summary
+    assert r.returncode == 2
