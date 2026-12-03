@@ -2,6 +2,12 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-03
+
+### Bug fix
+
+**A python3 without PyYAML stops with one line, and the queue's Skills section stops flagging memories with nothing to promote.** `_gen_util.py` and `detect_changes.py` now exit naming the interpreter and the `pip install --user pyyaml` to run for it, where they crashed on a bare `ModuleNotFoundError`. The Skills section lists but no longer flags a skill that carries `moved_to:` or whose MEMORY.md holds only `PROMOTED` lines.
+
 ## v2026-11-22
 
 ### Change

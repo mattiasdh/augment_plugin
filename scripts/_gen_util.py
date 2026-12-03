@@ -1,5 +1,9 @@
 """Shared helpers for the augment generators. Run, never read (CONTRACT §9)."""
-import datetime, os, re, yaml
+import datetime, os, re, sys
+try:
+    import yaml
+except ImportError:
+    sys.exit(f"PyYAML missing for {sys.executable}: run '{sys.executable} -m pip install --user pyyaml'")
 
 FM = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
 

@@ -87,9 +87,11 @@ def skills_section(cfg):
     A skill's MEMORY.md collects what runs learned; the sweep promotes settled
     lessons into `references/` with the person's approval and trims the file
     (reference/skills.md). A memory updated after the skill's last approved change
-    is what this lists, so the promotion question reaches the sweep without anyone
-    reading every skill folder."""
+    is what this flags, so the promotion question reaches the sweep without anyone
+    reading every skill folder. Every skill with a MEMORY.md is listed; a skill that
+    moved to a plugin, or whose memory holds only PROMOTED lines, is listed unflagged."""
     from _gen_util import skills_root
+    from package_skill import moved_to
     sr = skills_root(ROOT, cfg)
     base = os.path.join(ROOT, sr) if sr else ""
     H = ["", "## Skills (generated)", ""]
@@ -109,10 +111,13 @@ def skills_section(cfg):
         upd = m.group(1) if m else ""
         body = re.sub(r"\A---\n.*?\n---\n?", "", text, flags=re.S).strip()
         facts = len([l for l in body.splitlines() if l.strip()])
-        newer = upd > last
+        # A moved skill's references live in a plugin, and a memory holding only
+        # PROMOTED lines has nothing left to promote: neither raises the flag.
+        lessons = [l for l in body.splitlines() if l.strip() and not l.lstrip().startswith("PROMOTED")]
+        newer = upd > last and bool(lessons) and not moved_to(sd)
         rows.append(f"- `{d}`: MEMORY.md {facts} line(s), {len(body)} chars, updated {upd or '?'}; "
                     f"last approved change {last or 'none'}"
-                    + ("; **lessons newer than the references: promote the settled ones (step 2b)**" if newer and facts else ""))
+                    + ("; **lessons newer than the references: promote the settled ones (step 2b)**" if newer else ""))
     return H + (rows or ["No skill keeps a MEMORY.md yet."])
 
 

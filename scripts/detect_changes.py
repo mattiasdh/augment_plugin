@@ -40,7 +40,10 @@ Run from the vault root; the argument `.` is the vault root.
 """
 import _cli
 import glob, json, os, subprocess, sys
-import yaml
+try:
+    import yaml
+except ImportError:
+    sys.exit(f"PyYAML missing for {sys.executable}: run '{sys.executable} -m pip install --user pyyaml'")
 from hash_source import content_hash
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _gen_util import source_path
