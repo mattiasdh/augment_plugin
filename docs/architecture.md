@@ -7,18 +7,20 @@ For anyone reading the source, or extending it.
 ```
 augment_plugin/
 ├── skills/       one verb each; the only thing Claude loads on its own
-├── rules/        binds every skill: duties, writing, freshness
+├── rules/        binds every skill: duties, writing, freshness, surfaces
 ├── reference/    the contract, split by subject; loaded per skill, per need
 └── scripts/      deterministic; run, never read
 ```
 
 **Skills are the only auto-loaded layer.** A skill body is what Claude reads when the request matches its description, so it holds the procedure and names the fragments it needs. Everything below it is pulled in deliberately.
 
-**Rules bind regardless of task.** The epistemic duties, the writing rules and the freshness duty apply to every skill, so they are stated once and named rather than copied. A rule copied into two files is a rule that can fall out of step with itself.
+**Rules bind regardless of task.** The epistemic duties, the writing rules, the freshness duty and the surfaces rule apply to every skill, so they are stated once and named rather than copied. A rule copied into two files is a rule that can fall out of step with itself.
 
 **Reference is the contract, split by subject.** The old single file covered twelve subjects in 556 lines and every compiling operation was told to read all of it. Now `process` reads note shape and links; `answer` reads neither. The split is on subject boundaries rather than on length, so a rule sits in one place and is found by what it is about.
 
 **Scripts are pinned implementations, and are run rather than read.** Hash comparison, index compaction, conformance, the relations overlay and the generators are deterministic. A model call that recomputes a hash is waste that can also get it subtly wrong in a way a script cannot, which is why the hasher in particular is pinned: the byte rule is exact, and a convenience reimplementation disagrees on real files and reports staleness that is not there.
+
+**Vault state is written by commands, never by hand.** Every ledger line goes through `scripts/ledger.py`, which checks it against `schema/write-profile.json` and writes nothing when any line fails; the runner's and the connector's `append_history` check the same file. The skills name a command for each write: `note_record.py` for a source or note, `record_rename.py` for a rename, deletion or restore with every citation it touches, `run_marker.py` for a run marker, `sync_source_state.py` for a source's status and backlink lines, `verify_queue.py` and `observe.py` for the queue, and `verify_close.py` to close a sweep. A step a skill once told Claude to do by hand is a step that went wrong by hand, so the fix is a command, not a firmer sentence.
 
 Read a script only to debug the script itself.
 
@@ -30,7 +32,7 @@ The cost of a request is the skill plus what it names, not the whole plugin.
 |---|---|
 | "what do we know about X" | `answer` and the freshness rule |
 | "capture this" | `write`, the writing rules, provenance, statuses |
-| the nightly cycle | `dream`, all three rules, and four reference fragments |
+| the nightly cycle | `dream`, all four rules, and four reference fragments |
 | "remember how that connector works" | `remember` and the memory reference |
 
 The cycle legitimately needs most of the set, and that is the honest shape of it: the win is not that everything got smaller but that the light operations stopped paying for the heavy one.

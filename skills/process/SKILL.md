@@ -68,7 +68,13 @@ The script refuses any alias no source carries; take that as a sign the name was
 
 **9. Record observations.** Where a source appears factually wrong, internally inconsistent, or contradicted by another, log it for the sweep. Do not alter what the note says.
 
-**10. Update the index** and mark the source `#processed`, with `#linked` where a note now cites it and `#unlinked` where none does.
+**10. Record the source and every note written**, one ledger line each, then compact. The source's `augment:` status, `#processed #linked` where a note now cites it and `#unlinked` where none does, follows from the index through `sync_source_state.py`; it is never tagged by hand.
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/note_record.py" <vault> wiki --rel <note path> --note "<what this write did>" --set compiled=<date> --set 'compiled_from=[{"source": "<path>", "hash": "<hash>"}]'
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/note_record.py" <vault> source --id <path> --kind <kind> --hash <hash> --status processed --processed <date> --produced <note paths>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/compact_index.py" <vault> && python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sync_source_state.py" <vault>
+```
 
 ## Rebuild
 
@@ -76,7 +82,7 @@ Runs on `#stale` notes and on hubs past their threshold.
 
 Gather the union of all sources cited anywhere in the note and **rebuild the body from that union**. Preserve the title unless the concept genuinely moved, since a changed title breaks inbound links. Preserve any decisions block verbatim, because it is harvested rather than compiled, and any back-link into the sources view the same way.
 
-Re-derive link contexts, dropping any whose source no longer supports them. Reset the note's compiled-from set and stamp it, and **re-stamp any source whose file hash changed** to its current hash and date, the same write made on first processing, so an edited source is not flagged as drift on the next detect pass and its notes are not re-staled needlessly.
+Re-derive link contexts, dropping any whose source no longer supports them. Reset the note's compiled-from set and stamp it, and **re-stamp any source whose file hash changed** to its current hash and date, the same `note_record.py` writes made on first processing, so an edited source is not flagged as drift on the next detect pass and its notes are not re-staled needlessly.
 
 Run pre-flight again and set `#current` only if it passes. **If the rebuilt body cannot hold the material coherently, do not force it**: report a split candidate and leave the note `#stale`.
 
@@ -92,7 +98,7 @@ Merge into the entity's decisions block, appending lines not already present, ke
 
 **Extract nothing else.** No concept, no method, no claim. If a log genuinely contains an atomic concept, that is an extend decision on a `#to-process` source and the log's scope must say so.
 
-Mark the log `#processed #linked` if a decision was harvested, in its frontmatter. A log yielding no decision stays untagged and surfaces as producing nothing.
+Record the log with `note_record.py`, `--produced` the entity when a decision was harvested; `sync_source_state.py` then writes its `#processed #linked`. A log yielding no decision is recorded with nothing produced, and surfaces as producing nothing.
 
 ## Restyle
 
@@ -106,7 +112,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/restyle_queue.py" <vault> status|init|nex
 
 Notes are **not** marked `#stale` to schedule them, since that status means a note's sources moved and borrowing it would make every later cycle report drift that does not exist.
 
-Beyond rebuild's steps: the transaction is one note, written and logged and marked done before the next, since an interruption must cost at most one. **Rebuild from the sources, not from the existing prose**, which is the thing this pass exists to catch. Meaning is not the writer's to change: a rebuilt note may say the same things better, and may not add, remove, soften or strengthen a claim. Where the rebuild reveals the old note overstated or misread its sources, that is a finding carrying both readings, never a silent repair. Close the batch with a restyle marker in history, which is what stops the unstable-synthesis check misreading the pass.
+Beyond rebuild's steps: the transaction is one note, written and logged and marked done before the next, since an interruption must cost at most one. **Rebuild from the sources, not from the existing prose**, which is the thing this pass exists to catch. Meaning is not the writer's to change: a rebuilt note may say the same things better, and may not add, remove, soften or strengthen a claim. Where the rebuild reveals the old note overstated or misread its sources, that is a finding carrying both readings, never a silent repair. Close the batch with a restyle marker, `run_marker.py <vault> restyle`, which is what stops the unstable-synthesis check misreading the pass.
 
 ## Cost discipline
 
@@ -115,7 +121,7 @@ Link resolution and backlink upkeep are mechanical, done by pattern matching wit
 ## Never
 
 - Write into the body of a source note. Setting its declaration is metadata and is permitted; nothing else in the source may be touched.
-- Rewrite a source file to change its status. A status write edits the frontmatter block only, giving a bare-form file a fenced block if it needs one, and never reads and rewrites the body, whose bytes and newline convention the hash depends on. It is made with `source_write.py set`, never by hand or through a note-writing API.
+- Rewrite a source file to change its status. A status write edits the frontmatter block only, giving a bare-form file a fenced block if it needs one, and never reads and rewrites the body, whose bytes and newline convention the hash depends on. The processed status is written by `sync_source_state.py` from the index, any other key with `source_write.py set`, never by hand or through a note-writing API.
 - Process an `#excluded` source.
 - Rewrite a body during extend. Mark it stale and let rebuild do it.
 - Invent a link, or a link context, to fill a gap in the sources.

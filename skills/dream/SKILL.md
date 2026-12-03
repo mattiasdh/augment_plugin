@@ -11,7 +11,7 @@ Runs nightly or on demand. It does the machine work; `verify`, weekly, does the 
 
 Confirm the tier before anything else, as `rules/surfaces.md` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. Through the remote connector alone (Chat on the web or the phone) this operation cannot run, since it is built from the plugin's scripts: say so in one line and name the surfaces that can, a Claude Code session on the vault (from the Claude app too), Cowork, or Desktop Chat with the runner. In Tier 2 every script call, file operation and git step below goes through that rule's table.
 
-Read `reference/scope-and-index.md`, `reference/statuses.md`, `reference/links.md` and `reference/views-and-hubs.md`, plus all three files in `rules/`. Run the freshness check first.
+Read `reference/scope-and-index.md`, `reference/statuses.md`, `reference/links.md` and `reference/views-and-hubs.md`, plus all four files in `rules/`. Run the freshness check first.
 
 ## Duties in force
 
@@ -23,7 +23,7 @@ Read `reference/scope-and-index.md`, `reference/statuses.md`, `reference/links.m
 
 The dividing line is reversibility, not difficulty. Judgement alone does not send work to the queue, since the cycle's judgement is what the system is for. **What sends work to the queue is a write the person cannot cheaply undo.**
 
-**Autonomous**, because each is recoverable: detecting changed inputs, tagging stale, rebuilding stale notes, running the checks, compacting the index, appending to history, anchoring the notes this cycle wrote, applying the convergence verdicts it is sure of, and minting the node a cluster deserves. Every one of those writes carries its run id in the ledger, is named on one line of the report, and comes back out with `undo_run.py`.
+**Autonomous**, because each is recoverable: detecting changed inputs, tagging stale, rebuilding stale notes, running the checks, compacting the index, appending to history, anchoring the notes this cycle wrote, applying the convergence verdicts it is sure of, minting the node a cluster deserves, and recording the renames and deletions made outside it. Every one of those writes carries its run id in the ledger and is named on one line of the report. `undo_run.py` lifts a night's tags and aliases back out; a rename, deletion or restore it prints `NOT REVERTED` with the commands that reverse it by recording the reverse, and a mint `NOT REVERTED: <id> (a mint)`, since retiring a note is a supersession for the sweep.
 
 **Queued for the sweep**, because each destroys, asserts a conflict, or reaches the person's own layer: removing any edge, merging near-duplicates, splitting a note that rebuilds every cycle, superseding or retiring a note, opening a tension note, acting on an observation about a source, and anything at all touching the source layer. A convergence candidate the cycle cannot argue for in one sentence is queued too, and holding it is not a failure of the automation but the thing that pays for it.
 
@@ -33,9 +33,9 @@ Deletion is available to neither.
 
 Run in order. Each phase writes to history as it goes, so an interrupted run resumes from the last completed item rather than from the beginning.
 
-**0. Fold in what the connector wrote.** `compact_index.py <vault>` first: it merges the ledger entries the remote connector parked in `augment_wiki/history.pending/` (comments and appends from the phone) into `history.jsonl` before anything reads the ledger, and the usage files sessions committed in `augment_wiki/usage.pending/` into `usage.jsonl`, projecting each wiki note's `used` field (reference/scope-and-index.md).
+**0. Fold in what the connector wrote.** `compact_index.py <vault>` first: it merges the ledger entries the remote connector parked in `augment_wiki/history.pending/` (comments and appends from the phone) into `history.jsonl` before anything reads the ledger, and the usage files sessions committed in `augment_wiki/usage.pending/` into `usage.jsonl`, projecting each wiki note's `used` field (reference/scope-and-index.md). Each merged file is recorded in `augment_wiki/history.jsonl.merged` or `usage.jsonl.merged`, so a sync that restores it is not merged twice; commit both with the ledgers.
 
-**1. Detect changed inputs.** Compare every indexed source's current content hash against the stored one. Declaring or retagging a source is not an edit and must not trigger a rebuild. Where a hash differs, mark every note compiled from that source `#stale`. This runs first because everything downstream depends on knowing what moved.
+**1. Detect changed inputs.** Compare every indexed source's current content hash against the stored one. Declaring or retagging a source is not an edit and must not trigger a rebuild. Where a hash differs, mark every note compiled from that source `#stale`, its ledger line through `note_record.py`. This runs first because everything downstream depends on knowing what moved.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/detect_changes.py" <vault>
@@ -43,7 +43,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/detect_changes.py" <vault>
 
 Use the pinned script rather than a hand pass, which miscounts, and rather than a reimplemented hash, which raises false staleness.
 
-**A missing file is queued, never resolved by the cycle.** Where an indexed source has no file, report it and stop there. Whether the person deleted it deliberately or a sync dropped it is exactly the judgement the cycle cannot make, and guessing either way is costly: recording a lost note as an intended deletion buries a real failure, and treating an intended deletion as a fault re-reports it every night. A source already recorded deleted is not a finding and is not reported again.
+**Renames and deletions made outside the cycle are recorded by it, the same night.** Most moves happen in Obsidian, and a file leaves this vault only because the person moved or deleted it, so this phase is where they are first seen and recorded, with the night's run id:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/record_rename.py" <vault> --from-detect --auto --run <run-id>
+```
+
+It records every exact rename, every edited rename git shows as a move (its citing notes marked `#stale`, for phase 4 to rebuild tonight), and every missing source with no candidate as a deletion whose citing notes keep the citation as a record of what was read; it repoints the citing notes and rewrites their citation text. Each goes in the applied-writes section. **An exceptional deletion is still recorded, and signalled**: a declared folder emptied, five or more sources in one night, or a cited source gone. Put its signal lines, the deleting commit and the `git checkout` line that brings the files back, first in the report (a `Q` item, below) and in the briefing. What it lists `NOT RECORDED` is queued for the sweep: an ambiguous rename, a source a shallow clone kept it from checking, and a `REAPPEARED` path. A source already recorded renamed or deleted is not a finding and is not reported again.
 
 **A `#processed` source that drifts with `produced: []` has nothing to mark `#stale`, and no other rule reaches it either.** The drift rule above only fires a rebuild when `produced` is non-empty; an explicit `#processed` tag sits outside phase 3's `#to-process` scope regardless of what the content now says, so a source PROCESS read and found nothing in stays invisible to every later drift on it too, forever, unless someone happens to remember. Always re-examine the changed content for extraction-worthiness on this class of drift, and always re-stamp the hash regardless of the verdict, whether or not anything comes of it, so the source stops re-reporting as unread drift. Where the re-read argues for a full pass rather than a one-off read (recurring genuine material, not noise), report it for VERIFY to re-tag `#to-process` rather than deciding that alone.
 
@@ -55,13 +61,13 @@ Report separately the folders awaiting a decision, the top-level folders no scop
 
 **3. Consolidate.** Process sources resolving to `#to-process`, and only those, working until the session budget is reached rather than stopping at an arbitrary count.
 
-Three limits govern this and conflating them is what produces a fixed batch size. **Transaction** is one source: process it, append its history lines, move on. This never changes, because it is what makes an interrupted run cost at most one item; the history append is per source and must never be batched to the end of a run, since the index can be rebuilt from history but a history line not yet written is work an interruption loses outright. **Merge interval** is how many sources may be processed before duplicate detection runs, kept near fifteen while the wiki is small and raised only once the duplicate rate has actually fallen. **Session budget** is how much a single run attempts: use most of the session, stopping around ninety percent and checkpointing cleanly rather than being cut off mid-item.
+Three limits govern this and conflating them is what produces a fixed batch size. **Transaction** is one source: process it, record its lines with `note_record.py` (as `process` sets out), move on. This never changes, because it is what makes an interrupted run cost at most one item; the history append is per source and must never be batched to the end of a run, since the index can be rebuilt from history but a history line not yet written is work an interruption loses outright. **Merge interval** is how many sources may be processed before duplicate detection runs, kept near fifteen while the wiki is small and raised only once the duplicate rate has actually fallen. **Session budget** is how much a single run attempts: use most of the session, stopping around ninety percent and checkpointing cleanly rather than being cut off mid-item.
 
 **Decision-harvest runs in this phase too**, over the project logs declared for it whose owning entity exists, obeying the same three limits. A harvest log whose project has no entity is skipped and reported, never harvested into thin air. This is what makes declaring a project for harvest actually run on its own, since the `#to-process` reading never picks up an untagged harvest log.
 
 **Harvest is not subject to the rate discipline below, and the cycle never withholds it of its own accord.** That discipline throttles concept consolidation, because synthesis produced faster than the person reviews it accumulates unreviewed. Harvest extracts dated, source-cited decisions and mints no concept, so there is no synthesis to outrun review. Work the declared logs to the session budget every run; a large remaining backlog is a reason to keep harvesting, not to pause.
 
-**4. Rebuild.** Recompile stale notes and hubs at or past their threshold, re-running pre-flight on each and setting `#current` only if it passes. Where a note was rebuilt because its source changed, **re-stamp that source's index entry** to its current hash and date, or the source stays flagged as drift on every later detect pass and its notes re-stale needlessly.
+**4. Rebuild.** Recompile stale notes and hubs at or past their threshold, re-running pre-flight on each and setting `#current` only if it passes. Where a note was rebuilt because its source changed, **re-stamp that source's entry** to its current hash and date with `note_record.py`, or the source stays flagged as drift on every later detect pass and its notes re-stale needlessly.
 
 **A rebuild re-derives the note's edges; it never carries them forward unread.** A source rewrite can take away what an edge was written for, and a rebuild copying the old links across preserves a claim the new body no longer makes. So for each rebuilt note, re-derive the **sourced links** from the rebuilt body and the sources open in front of you: an entry whose cited source no longer states the connection, or whose reason the rebuilt body now contradicts, is not re-emitted, and where the connection survives in narrowed form the reason is rewritten to what the source now supports rather than the link being dropped. **Keyword tags are never dropped by the cycle**, since they were promoted by the person and an unsourced tag says only that two notes are worth reading together, which a narrowed claim rarely destroys; where the rebuild leaves a tag with nothing behind it, queue it as a removal proposal and leave it in place meanwhile.
 
@@ -103,7 +109,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/apply_keywords.py" <vault> --auto --run <
 
 Write each tag in one direction, naming the note that gains it, since a keyword is directional by default; the symmetric case is real but the exception and is argued rather than assumed.
 
-A pair the cycle rules out, or that the sweep declines, is appended to the dismissal sidecar so it is judged once and never resurfaces. The same file carries the opposite verdict, a declined removal, and the two are read into separate sets, since declining to create an edge and declining to destroy one are opposite answers about one pair and must not cancel.
+A pair the cycle rules out, or that the sweep declines, goes to the dismissal sidecar through `dismiss_pairs.py` so it is judged once and never resurfaces. The same file carries the opposite verdict, a declined removal, and the two are read into separate sets, since declining to create an edge and declining to destroy one are opposite answers about one pair and must not cancel.
 
 **Alias backfill**, while conformance reports notes without aliases. Up to twenty concept and entity notes a night: take them from `apply_aliases.py <vault> --next 20`, which lists the oldest-compiled notes with no aliases and no recorded empty answer. Read each note's sources for the names they use in their own language and write two to four through the script, which refuses any it cannot find in them. A note whose sources share its title's language and offer no other name gets none, which is an answer, not a gap: pass it with an empty list in the batch and the script records it in `augment_wiki/aliases_checked.jsonl`, so the next night's list skips it until the note is recompiled.
 
@@ -139,7 +145,17 @@ A critical error is anything the run could not complete or that risked the sourc
 
 **One item is at most two lines and carries an id**, as `<ID> | the finding, in one sentence | the proposed action`. This is the rule the report breaks most often, and the failure compounds: a finding written as a paragraph cannot be scanned, so it is not decided, so it is carried to the next sweep, until the queue outgrows the sweep's own time budget. The narrative belongs in history, which is the permanent record.
 
-The report is a **current-state dashboard, not an append log**, and must never accumulate stale information. Its generated header is rebuilt each run. The judgement tail below it is curated: reconcile it item by item every run, dropping what the sweep resolved and adding what this run surfaced. **Never by replacing a span of prose**, since a span replacement cannot tell an item it means to resolve from one that merely sits next to it, and once dropped an unanswered item is gone from the only file holding it. The one thing allowed to be historical is a short previous-run log; older logs are dropped.
+The report is a **current-state dashboard, not an append log**, and must never accumulate stale information. Its generated header is rebuilt each run. The judgement tail below it is curated, item by item, with `verify_queue.py` only: `add` for each item this run surfaced, `archive` to move what the sweep resolved to `augment_wiki/verify-queue.archive.md`. **Never by hand or by replacing a span of prose**, since a span replacement cannot tell an item it means to resolve from one that merely sits next to it, and once dropped an unanswered item is gone from the only file holding it. The one thing allowed to be historical is this run's log entry, under `## Previous run (log)`; older logs move to the archive.
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_queue.py" <vault> add --type Q|CV|MB|RM|SL --text "<finding>" --ask "<proposed action>"
+```
+
+**Close the run with its marker**, after the report and before the push, then compact. The run id every write tonight carried is the id this prints: fix it at the start as `dream-run-<date>`, lettered `b`, `c` … when the ledger already holds that id, as the script letters it.
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/run_marker.py" <vault> dream --phases '{"detect": "...", "conformance": "..."}'
+```
 
 **Re-check drift immediately before the push.** A cycle pulls at the start and pushes at the end, and on a machine the owner also syncs to, that gap is long enough for a concurrent commit to land after phase 1 declared what changed. Run the detect script once more before committing, and fold in anything new. Treat a push rejection as exactly this signal, never as a reason to force-push or retry blindly: re-pull, re-detect, rebuild what the incoming commit drifted, then push.
 
@@ -149,11 +165,11 @@ The report is a **current-state dashboard, not an append log**, and must never a
 
 A critical finding is not only reported, it is analysed into a proposed fix. Where one reveals a defect in the system itself, draft the change and queue it for sign-off at the sweep. It is not integrated automatically, because a wrong self-edit would propagate silently through every later run. What is autonomous is the detection and the proposal, never the edit.
 
-**The trigger is not only a critical finding.** A defect can be small and still real: a stale path in a deployed file, a mechanical step done by hand for want of a script, a check that flags what it should not, a bookkeeping id that collides. These surface while the work is being done rather than as a phase's pass or fail, so without a home they get routed around in the moment and then persist run after run. Any friction noticed in any operation is recorded to the standing system-observations list, kept distinct from the content queue, each with what, where, and a proposed fix. **The bar to record is deliberately low; the bar to change is unchanged.**
+**The trigger is not only a critical finding.** A defect can be small and still real: a stale path in a deployed file, a mechanical step done by hand for want of a script, a check that flags what it should not, a bookkeeping id that collides. These surface while the work is being done rather than as a phase's pass or fail, so without a home they get routed around in the moment and then persist run after run. Any friction noticed in any operation is recorded to the standing system-observations list, kept distinct from the content queue, each with what, where, and a proposed fix, through `observe.py <vault> add --where --what --fix`, which the next queue generation merges in. **The bar to record is deliberately low; the bar to change is unchanged.**
 
 **Record it in that list and nowhere else.** An idea mentioned only in a run-log entry has not been proposed, it has been buried, because the decision is taken by walking the list. Lift it into the list in the same run rather than leaving it where it surfaced.
 
-**A failing script is recorded in the run where it fails.** When a plugin script ends in a traceback during any run, record it in the System observations in that same run: the script, the line, the error, and a proposed fix with its diff when it is small; then work around it if a way exists and say so in the report. In Code a hook (`bug_signal.py`) says this the moment the script fails, and the runner appends it to a failed run on other surfaces.
+**A failing script is recorded in the run where it fails.** When a plugin script ends in a traceback during any run, record it with `observe.py` in that same run: the script and line as `--where`, the error as `--what`, and a proposed fix with its diff when it is small as `--fix`; then work around it if a way exists and say so in the report. In Code a hook (`bug_signal.py`) says this the moment the script fails, and the runner appends it to a failed run on other surfaces.
 
 Fix at the cause rather than the symptom, per `rules/cognition.md` §6: ask why the existing rule did not hold and what else shares that cause, and prefer a check to a restatement.
 

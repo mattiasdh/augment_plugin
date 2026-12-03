@@ -10,10 +10,10 @@ The first two are the person's declared intent. The rest are written by the syst
 |---|---|---|
 | `#to-process` | queued for processing | person |
 | `#excluded` | never process, permanent exclusion | person |
-| `#processed #linked` | processed, and at least one wiki note cites it | `process` |
-| `#processed #unlinked` | processed, but no wiki note cites it | `process` |
-| `deleted` (index only) | the file was removed from the source tree by the person | `verify` |
-| `renamed` (index only) | the path was retired on a rename; a fresh entry carries the new path | `verify` |
+| `#processed #linked` | processed, and at least one wiki note cites it | `process`, through `sync_source_state.py` |
+| `#processed #unlinked` | processed, but no wiki note cites it | `process`, through `sync_source_state.py` |
+| `deleted` (index only) | the file was removed from the source tree by the person | `record_rename.py`, nightly or at the sweep |
+| `renamed` (index only) | the path was retired on a rename; a fresh entry carries the new path | `record_rename.py`, nightly or at the sweep |
 
 The status carries two dimensions so both are filterable at a glance: a **lifecycle** tag and, for a processed source, a **linkage** tag. The linkage mirrors what the index already knows and is duplicated onto the source only so the person can filter unlinked material directly in their editor.
 
@@ -29,13 +29,21 @@ The line is written by `scripts/sync_source_state.py` (formerly `sync_backlinks.
 
 ## Renames and deletions
 
-**A source the person renames keeps both paths in the ledger.** The new path gets a fresh entry carrying the old one's hash, processed date and produced list, so nothing reprocesses over a move that changed no content, and the old path is recorded `renamed` with a pointer to the new one rather than dropped. An id here is a path, so a rename is a new id, and recording only the new one would lose the fact that the archive ever held the old.
+**A source the person renames keeps both paths in the ledger.** The new path gets a fresh entry carrying the old one's hash, processed date and produced list, so nothing reprocesses over a move that changed no content, and the old path is recorded `renamed` with a pointer to the new one rather than dropped. An id here is a path, so a rename is a new id, and recording only the new one would lose the fact that the archive ever held the old. Every note citing the old path is repointed in the same write, and where the basename changed its citation text is rewritten too, so no note is left citing a retired path; conformance reports one that does as a defect.
 
 **A source the person deletes is recorded `deleted`, not dropped.** This is an index state only, since there is no file left to carry a tag, and the entry keeps its last known hash, processed date, produced list and a deletion date. Removing the entry would be the one thing the system never does, because the ledger's value is that it can say what the archive held and when.
 
-The state exists to keep two events apart. A file the person removed is **accounted for**, and once recorded it is not reported again. A file missing and *not* recorded is a finding: a sync that dropped a note, a rename nobody logged, a half-finished move. If every deletion kept announcing itself each cycle, a real loss would sit unread in a standing list of expected ones. So the cycle reports an unrecorded disappearance and the person says which it was; **recording follows their answer and never precedes it.**
+**Both are recorded by one command, `scripts/record_rename.py`, and never by hand.** A file leaves this vault only because the person deleted or moved it, mostly in Obsidian, so the nightly cycle, which first sees it gone, records it unattended (`--from-detect --auto --run <run-id>`), each write carrying the run id and listed for the sweep's audit:
 
-Where a deleted source **produced wiki notes**, recording the deletion is not the end of it, because those notes now cite material the archive no longer holds. That is a judgement at the sweep rather than an automatic rebuild, and the honest options differ by case: keep the note and let its citation stand as a record of what was read, rebuild it from the remaining sources, or supersede it. The derived layer must not quietly repair itself around a source the person chose to remove.
+- **an exact rename**, a missing source whose hash matches exactly one unindexed file under the same scope path;
+- **an edited rename**, one candidate keeping at least 80% of the old file's lines, when git also shows the move; the new hash is recorded and the citing notes are marked `#stale`, for the same night's rebuild;
+- **a deletion**, a missing source with no candidate, its citing notes keeping the citation as a record of what was read.
+
+**An exceptional deletion is recorded and signalled**: a declared folder or subfolder emptied, five or more sources gone in one night, or a source wiki notes cite. The signal, at the top of the queue and in the next briefing, names the commit that removed the files and the `git checkout <commit>^ -- <paths>` line that brings them back, so a mistaken bulk delete is noticed while it is cheap to undo. **Only an ambiguous rename is queued for the person**: several candidates, or an edited rename git does not show, as on a shallow clone. Recording it follows their answer (`record_rename.py <vault> 'OLD' '=>' 'NEW'`).
+
+A recorded write is reversed by recording the reverse, never by editing the ledger, since the disk still shows the move: `undo_run.py` prints the commands for a night's renames and deletions. A recorded path back on disk is reported `REAPPEARED` and re-activated with `--restore PATH`.
+
+Where a deleted source **produced wiki notes**, the citation kept overnight is the least destructive of three honest options, and the sweep may still choose another: keep the note and let its citation stand as a record of what was read, rebuild it from the remaining sources, or supersede it (`--deleted OLD --keep|--rebuild|--supersede`). The derived layer must not quietly repair itself around a source the person chose to remove.
 
 ## Undeclared
 

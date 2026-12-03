@@ -43,10 +43,13 @@ The remote connector (`connector/`, for Chat on the web and the phone) is the th
 | Grep across the vault | `search_simple`, or `search_query` for structured queries | `vault_search` (titles, aliases, keywords, summaries, source paths; not full text) |
 | Write a whole wiki note, new or rebuilt | `vault_write` with the complete content | `vault_write`; in practice only inside process or mint, which need scripts |
 | Capture a **new** source note (WRITE capture) | `vault_write` to a path that does not exist yet, frontmatter included | `vault_write` to a new path, frontmatter included, or `capture_note` for the inbox |
-| Set a source's `augment:`, `created:`, `updated:`, `assisted_by:` | `run_script source_write [".", "set", path, key, value]` | `source_set` |
+| Set a source's `augment:`, `created:`, `updated:`, `assisted_by:` | `run_script source_write [".", "set", path, key, value]`; a processed source's `augment:` and `wiki:` only through `run_script sync_source_state` | `source_set`, which checks the `augment:` value as the script does |
 | Put a `[!ai]` or `[!note]` callout on a source (WRITE comment) | `run_script source_write [".", "callout", path, "--kind", …]` | `source_callout`, which also parks the comment's ledger entry |
 | Change a skill's rule (`reference/skills.md`) | `vault_write` of the reference file, its CHANGELOG line with it | `vault_edit` (one exact passage) or `vault_write`, with `changelog`: one commit |
-| Append to `history.jsonl` | `augment-runner` `append_history`, then `run_script compact_index` | `append_history`, parked in `augment_wiki/history.pending/` because GitHub cannot append; `compact_index.py` merges it at the next script-capable run |
+| Write a ledger line: a source or note, a rename or deletion, a run marker | `run_script note_record`, `record_rename`, `run_marker` (script names without `.py`); a line no command builds through `augment-runner` `append_history`. Each checks the write profile and refuses a malformed line. Then `run_script compact_index`. | `append_history` only, checked against the same profile and parked in `augment_wiki/history.pending/` because GitHub cannot append; `compact_index.py` merges it at the next script-capable run, recording the file in `history.jsonl.merged` (usage files in `usage.jsonl.merged`), committed with the ledgers. The commands are not available. |
+| Apply, remove or dismiss a convergence pair; write aliases | `run_script apply_keywords [".", "--reason", …, "--run", id, pairs…]`, `run_script dismiss_pairs [".", "--note", …, pairs…]`, `run_script apply_aliases [".", slug, …, "--reason", …]` | Not available (scripts). |
+| Add, hold or resolve a queue item; log a system observation | `run_script verify_queue [".", "resolve", id, "--note", …]`; `run_script observe [".", "add", "--where", …, "--what", …, "--fix", …]` | Not available: the queue is written only by scripts. Name the decision in the reply for the next sweep. |
+| Close a sweep | `run_script verify_close [".", "--summary", …, "--no-push"]`, then `obsidian-git:commit-and-sync` | Not available (scripts). |
 | `git pull` | `command_execute` `obsidian-git:pull` | Not needed: every read is the GitHub head. |
 | `git commit` + `git push` | `command_execute` `obsidian-git:commit-and-sync` | Not needed: every write is one commit, made against the head it read. |
 | `git fetch` + compare (freshness) | `run_script check_freshness` (it fetches locally, and never pulls) | Not needed; edits not yet synced from Obsidian are not visible, and `activate` says so. |
@@ -62,7 +65,7 @@ The remote connector (`connector/`, for Chat on the web and the phone) is the th
 **Never do these in Tier 2 or through the connector.** The connector refuses each in code; in Tier 2 they rest on this rule.
 
 - Write an existing source with `vault_write`, `vault_patch`, `vault_append` or `vault_edit`. Rewriting the file is exactly the read-and-rewrite of the person's text the method forbids. Source writes go through `source_write.py` only (in the connector, its ports `source_set` and `source_callout`), which is also the Tier 1 path. The connector makes one exception, checked in code: an inbox draft Claude captured may be replaced while it is still `#to-process`, carries `assisted_by:` and was last changed by the connector itself, since then no text in it is the person's.
-- Append to the ledger by editing `history.jsonl`, or write `index.jsonl` at all.
+- Edit `history.jsonl`, `index.jsonl` or the curated tail of `verify-queue.md`. Ledger lines go through the commands in the table, the queue through `verify_queue`.
 - Delete or move anything (`vault_delete`, `vault_move`). Nothing is deleted, and a rename is the person's act.
 - Write into a folder `config.yaml` ignores, rules out or has not ruled on, except the declared skills root and the inbox.
 - Run `obsidian-git` commands beyond pull and commit-and-sync (Tier 2). Branch, reset, amend and raw-command commands rewrite history the ledger depends on.
@@ -81,12 +84,12 @@ A writing operation also closes the same way in both tiers:
 3. Run `conformance`.
 4. Run `obsidian-git:commit-and-sync`, then confirm with `check_freshness` that the working copy is no longer ahead.
 
-Obsidian Git is the only thing that commits in Tier 2. The runner never runs git beyond the fetch inside `check_freshness`, so the repository has one writer on that machine.
+Obsidian Git is the only thing that pushes in Tier 2. The runner never runs git beyond the fetch inside `check_freshness` and the local commit `verify_close --no-push` makes, which Obsidian Git then syncs, so the repository has one writer on that machine.
 
 **A merge on the editor side can drop the remote's work without a conflict marker.** On 2026-09-24 an Obsidian Git merge kept the local tree whole and lost a pushed PROCESS pass, twelve ledger lines included. `ledger_guard.py`, which conformance runs, reports any commit whose `history.jsonl` lost lines from a parent. A `LEDGER LOSS` advisory goes to the person before anything else:
 
 1. Re-record what the commit dropped, or rule it unnecessary.
-2. Append an entry carrying `"acknowledges": "<sha>"`.
+2. Record the acknowledgement: `run_marker.py <vault> repair --field acknowledges=<sha>` (`run_script run_marker` in Tier 2).
 
 ## Which surfaces load what
 

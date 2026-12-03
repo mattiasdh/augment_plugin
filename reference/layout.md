@@ -27,6 +27,7 @@ VAULT/
 │   ├── index.jsonl           current state, one entry per note or source
 │   ├── history.jsonl         append-only log of every entry ever written
 │   ├── verify-queue.md       the report the sweep reads
+│   ├── verify-queue.archive.md  resolved queue items, append-only, newest last
 │   ├── relations_dismissed.jsonl
 │   ├── concept/              ideas, principles, methods, claims
 │   ├── entity/               people, organisations, places, products, tools, projects
