@@ -69,13 +69,13 @@ def git(*args, timeout=60):
                           text=True, timeout=timeout)
 
 
-def emit(text, code):
+def emit(text, code, state=""):
     """Plain text for a human or a script; the hook envelope for the harness.
 
     In hook mode a result that is just "current" prints nothing: the per-prompt
     line told the model what it can assume anyway, and cost tokens every turn."""
     if HOOK:
-        if text.startswith("FRESHNESS: current"):
+        if state == "current":
             return 0
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit", "additionalContext": text}}))
@@ -175,16 +175,18 @@ def main():
     if not in_vault(ROOT):
         return 0
     path = key = None
+    # The hook is a backstop; the binding check is the explicit, uncached run
+    # (without --hook) a task makes before it reads or writes the vault.
     if HOOK:
         # Every prompt asks; the network is asked at most once per CACHE_SECONDS.
         path, key = cache_path(), head_key()
         hit = read_cache(path, key) if path and key else None
         if hit:
-            return emit(hit["detail"], 0)
+            return emit(hit["detail"], 0, hit.get("state", ""))
     state, text, code = check()
     if path and key:
         write_cache(path, key, state, text)
-    return emit(text, code)
+    return emit(text, code, state)
 
 
 if __name__ == "__main__":

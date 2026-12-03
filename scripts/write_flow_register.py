@@ -9,7 +9,7 @@ re-asserted it. `/taste anchor` names the same limit in its own SKILL.md
 ("persistence is best-effort... until context is compacted") rather than
 solving it.
 
-The one thing that survives compaction is a hook that fires fresh every turn.
+The one thing that survives compaction is a hook, which the harness runs outside the context.
 `check_freshness.py` already does this for freshness; this does it for the
 register, but only on turns that look prose-shaped, so it costs nothing on
 the many turns where no prose deliverable is being asked for.

@@ -147,3 +147,23 @@ def test_memory_context_capped_at_600_words(tmp_vault, monkeypatch, capsys):
     assert sum(len(l.split()) for l in cards) <= 600
     assert "card-00" in cards[0]  # highest ranked first
     assert "memory_search.py" in lines[-1] and str(tmp_vault) in lines[-1]
+
+
+def test_freshness_one_line_when_ahead(clone, monkeypatch, capsys):
+    vault, _ = clone
+    (vault / "local.md").write_text("x\n")
+    git(vault, "add", "-A")
+    git(vault, "commit", "-q", "-m", "local")
+    for _ in range(2):  # fresh, then from the cache
+        _, _, out = run_fresh(vault, monkeypatch, capsys)
+        ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        assert "ahead by 1" in ctx and "\n" not in ctx
+
+
+def test_freshness_one_line_when_unverified(clone, monkeypatch, capsys):
+    vault, _ = clone
+    git(vault, "remote", "set-url", "origin", str(vault / "no-such-remote"))
+    for _ in range(2):
+        _, _, out = run_fresh(vault, monkeypatch, capsys)
+        ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        assert "UNVERIFIED" in ctx and "\n" not in ctx
