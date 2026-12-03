@@ -15,11 +15,15 @@ ruling, and reports what it skipped. A pair may legitimately appear twice under
 *different* rulings, since declining to create an edge and declining to remove one
 are opposite answers about one pair, and those are kept apart.
 
-Usage, from the vault root:
+Usage (the vault is always the first argument):
 
-    dismiss_pairs.py . --note "why" slugA::slugB [slugC::slugD ...]
-    dismiss_pairs.py . --keep --note "why" slugA::slugB     # a declined *removal*
-    dismiss_pairs.py . --dry-run --note "why" slugA::slugB
+    dismiss_pairs.py <vault> --note "why" slugA::slugB [slugC::slugD ...]
+    dismiss_pairs.py <vault> --keep --note "why" slugA::slugB     # a declined *removal*
+    dismiss_pairs.py <vault> --dry-run --note "why" slugA::slugB
+
+Each slug must resolve to exactly one wiki note under `augment_wiki/`, so a typo is
+refused (exit 1) and the sidecar left as it was. `apply_keywords.py --remove` records
+its own `keep` rulings through this script.
 
 `--note` is required and is the reason, in the person's terms, written onto every
 pair in the call; a batch of declines sharing one shape shares one note. Pass the
@@ -28,12 +32,10 @@ call more than once where the reasons differ.
 import json, os, sys
 import _cli
 _cli.help_guard()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from apply_keywords import locate
 
-ROOT = ([a for a in sys.argv[1:] if not a.startswith("--")] or ["."])[0]
-ARGS = sys.argv[1:]
-KEEP = "--keep" in ARGS
-DRY = "--dry-run" in ARGS
-PATH = os.path.join(ROOT, "augment_wiki/relations_dismissed.jsonl")
+SIDECAR = "augment_wiki/relations_dismissed.jsonl"
 
 
 def parse_args(argv):
@@ -71,15 +73,18 @@ def existing(path):
     return have
 
 
-def main():
-    note, pairs = parse_args(ARGS[1:] if ARGS and not ARGS[0].startswith("--") else ARGS)
-    if not pairs:
-        sys.exit("no pairs given (expected slugA::slugB)")
-    if not note:
-        sys.exit("--note is required: a declined pair with no recorded reason is a "
-                 "decision nobody can review")
-    ruling = "keep" if KEEP else "no-link"
-    have = existing(PATH)
+def record(root, pairs, note, keep=False, dry=False):
+    """Append the pairs not already on file under this ruling; returns (new, dupes).
+
+    Every slug must resolve to a wiki note (the lookup `apply_keywords.locate` uses),
+    checked for all pairs before anything is written.
+    """
+    for pr in pairs:
+        for slug in pr:
+            locate(root, slug)
+    path = os.path.join(root, SIDECAR)
+    ruling = "keep" if keep else "no-link"
+    have = existing(path)
     today = __import__("datetime").date.today().isoformat()
 
     new, dupes = [], []
@@ -90,22 +95,38 @@ def main():
             continue
         have.add(key)
         rec = {"pair": pr, "ruled": today, "note": note}
-        if KEEP:
+        if keep:
             rec["ruling"] = "keep"
         new.append(rec)
 
     for rec in new:
-        print(("would record " if DRY else "recorded ") +
-              f"{rec['pair'][0]} / {rec['pair'][1]}" + (" (keep)" if KEEP else ""))
+        print(("would record " if dry else "recorded ") +
+              f"{rec['pair'][0]} / {rec['pair'][1]}" + (" (keep)" if keep else ""))
     for pr in dupes:
         print(f"already on file, skipped: {pr[0]} / {pr[1]}")
 
-    if new and not DRY:
-        with open(PATH, "a", encoding="utf-8") as f:
+    if new and not dry:
+        with open(path, "a", encoding="utf-8") as f:
             for rec in new:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    print(f"{'dry run: ' if DRY else ''}{len(new)} recorded, {len(dupes)} skipped as duplicate")
+    print(f"{'dry run: ' if dry else ''}{len(new)} recorded, {len(dupes)} skipped as duplicate")
+    return new, dupes
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0].startswith("-"):
+        sys.exit("usage: dismiss_pairs.py <vault> [--keep] [--dry-run] --note 'why' slugA::slugB ...\n"
+                 "  the vault is the first argument")
+    root, rest = argv[0], argv[1:]
+    note, pairs = parse_args(rest)
+    if not pairs:
+        sys.exit("no pairs given (expected slugA::slugB)")
+    if not note:
+        sys.exit("--note is required: a declined pair with no recorded reason is a "
+                 "decision nobody can review")
+    record(root, pairs, note, keep="--keep" in rest, dry="--dry-run" in rest)
 
 
 if __name__ == "__main__":

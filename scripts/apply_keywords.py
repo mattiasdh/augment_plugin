@@ -40,58 +40,34 @@ DREAM run catches up (a real gap: VERIFY's own 2026-08-16 membership batch left
 that had already moved). A run where every pair was already applied, or every
 `--remove` already absent, changes nothing and skips the regeneration.
 
+**Every write reaches the ledger.** `--reason` is required for any write (`--dry-run`
+excepted); without it the script refuses before touching a note. The ledger line is
+built and validated first (`ledger.wiki_entry`, `ledger.append`), and a note is
+written only after that succeeds, so an invalid entry leaves every note untouched. If
+a note write then fails, the ledger already says it happened and the error says so.
+`--auto` marks a cycle's own write and `--run <id>` groups a night's writes for
+`undo_run.py`. `--record-only` writes the ledger line for a tag a hand edit already
+put in place, without touching the note; it refuses a tag that is not there (or, with
+`--remove`, one that still is). `--remove` also records each pair as a `keep` ruling in
+`augment_wiki/relations_dismissed.jsonl` (through `dismiss_pairs.py`), so the removed
+edge is not re-proposed.
+
 Usage:
-    python3 apply_keywords.py . a-note::another-note   # a-note gets Keyword: another-note
-    python3 apply_keywords.py . --both a::b            # each gets the other
-    python3 apply_keywords.py . --date '2026-08-09 14:20' a::b c::d
-    python3 apply_keywords.py . --remove a-note::another-note
-    python3 apply_keywords.py . --dry-run a::b         # state the writes, change nothing
+    python3 apply_keywords.py <vault> --reason R [--run ID] [--auto] a-note::another-note
+    python3 apply_keywords.py <vault> --reason R --both a::b            # each gets the other
+    python3 apply_keywords.py <vault> --reason R --date '2026-08-09 14:20' a::b c::d
+    python3 apply_keywords.py <vault> --reason R --remove a-note::another-note
+    python3 apply_keywords.py <vault> --reason R --record-only a::b     # ledger line only
+    python3 apply_keywords.py <vault> --dry-run a::b                    # state the writes, change nothing
 """
 import _cli
-import glob, json, os, re, subprocess, sys
+import glob, os, re, subprocess, sys
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger
 from _gen_util import split_note, links_in, stamp
 
 WIKILINK = re.compile(r"\[\[([^\]|]+)")
-
-
-def ledger_entry(root, path, reason, auto, run):
-    """A history line for a note this run changed, built from its current index entry.
-
-    The ledger is what makes an autonomous write auditable and revertible, so the
-    script that makes the write is the thing that records it: a cycle that applies
-    twenty tags and hand-writes twenty JSON lines afterwards will eventually write
-    nineteen (CONTRACT §9, the same argument that pinned the hasher and the
-    compaction). `auto` separates a write the cycle made on its own judgement from
-    one a person confirmed, and `run` groups a night's writes so `undo_run.py` can
-    lift exactly that batch back out.
-    """
-    rel = os.path.relpath(path, root).replace(os.sep, "/")
-    base = {}
-    idx = os.path.join(root, "augment_wiki/index.jsonl")
-    if os.path.exists(idx):
-        with open(idx, encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                d = json.loads(line)
-                if d.get("id") == rel:
-                    base = d
-    if not base:                                   # a note minted this cycle, not yet compacted
-        fm, _ = split_note(open(path, encoding="utf-8").read())
-        strip = lambda v: re.sub(r'[\[\]"]', "", str(v or "")).strip()
-        base = {"id": rel, "type": strip(fm.get("type")), "kind": strip(fm.get("kind")),
-                "title": "", "status": "#current", "compiled_from": [], "flags": 0}
-    entry = {k: base.get(k) for k in
-             ("id", "type", "kind", "title", "status", "compiled", "compiled_from", "flags")
-             if base.get(k) is not None}
-    entry["note"] = reason
-    if auto:
-        entry["auto"] = True
-    if run:
-        entry["run"] = run
-    return entry
 
 
 def locate(root, slug):
@@ -148,34 +124,32 @@ def keywords_span(lines, ki):
     return ki, j                                            # [ki, j) is the span
 
 
-def drop_tag(path, tag, date):
-    """Remove [[tag]] from path's Keywords value (drop the key if it empties); bump updated:. Idempotent."""
-    text = open(path, encoding="utf-8").read()
+def edit_drop(text, tag, date):
+    """The text with [[tag]] gone from its Keywords value (key dropped if it empties), or None if absent."""
     fm, _ = split_note(text)
-    remaining = [k for k in links_in(fm.get("keywords")) if k != tag]
-    if len(remaining) == len(links_in(fm.get("keywords"))):
-        return False                                       # not tagged, no-op
+    have = links_in(fm.get("keywords"))
+    remaining = [k for k in have if k != tag]
+    if len(remaining) == len(have):
+        return None                                        # not tagged, no-op
     lines = text.split("\n")
     ki = next((i for i, l in enumerate(lines) if l.startswith("keywords:")), None)
     if ki is None:
-        return False
+        return None
     start, end = keywords_span(lines, ki)
     if remaining:
         lines[start:end] = ["keywords: [" + ", ".join(f'"[[{k}]]"' for k in remaining) + "]"]
     else:
         del lines[start:end]                                # an empty list is not a value (CONTRACT §4)
     bump_stamp(lines, date)
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
-    return True
+    return "\n".join(lines)
 
 
-def add_tag(path, tag, date):
-    """Add [[tag]] to path's Keywords value (insert the key if absent); bump updated:. Idempotent."""
-    text = open(path, encoding="utf-8").read()
+def edit_add(text, tag, date, path="note"):
+    """The text with [[tag]] added to its Keywords value (key inserted if absent), or None if present."""
     fm, _ = split_note(text)
     existing = links_in(fm.get("keywords"))
     if tag in existing:
-        return False                                       # already tagged, no-op
+        return None                                        # already tagged, no-op
     lines = text.split("\n")
     ki = next((i for i, l in enumerate(lines) if l.startswith("keywords:")), None)
     if ki is not None:
@@ -189,7 +163,29 @@ def add_tag(path, tag, date):
             sys.exit(f"error: {path} has no type:/kind: line to place keywords after")
         lines.insert(anchor + 1, f'keywords: ["[[{tag}]]"]')
     bump_stamp(lines, date)
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    return "\n".join(lines)
+
+
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def drop_tag(path, tag, date):
+    """Remove [[tag]] from path's Keywords value (drop the key if it empties); bump updated:. Idempotent."""
+    new = edit_drop(open(path, encoding="utf-8").read(), tag, date)
+    if new is None:
+        return False
+    _write(path, new)
+    return True
+
+
+def add_tag(path, tag, date):
+    """Add [[tag]] to path's Keywords value (insert the key if absent); bump updated:. Idempotent."""
+    new = edit_add(open(path, encoding="utf-8").read(), tag, date, path)
+    if new is None:
+        return False
+    _write(path, new)
     return True
 
 
@@ -215,12 +211,8 @@ def main():
     if rest and not rest[0].startswith("--") and "::" not in rest[0]:
         root, rest = rest[0], rest[1:]        # first positional is the vault root
     date = stamp()
-    remove = False
-    dry = False
-    both = False
-    reason = None
-    run = None
-    auto = False
+    remove = dry = both = auto = record_only = False
+    reason = run = None
     out = []
     while rest:
         a = rest.pop(0)
@@ -238,19 +230,22 @@ def main():
             dry = True
         elif a == "--both":
             both = True
+        elif a == "--record-only":
+            record_only = True
         elif "::" in a:
             out.append(tuple(a.split("::", 1)))
         else:
             sys.exit(f"error: expected slugA::slugB, got {a!r}")
     if not out:
-        sys.exit("usage: apply_keywords.py . [--remove] [--dry-run] [--both] "
-                 "[--reason '...'] [--run <id>] [--auto] "
-                 "slugA::slugB [slugC::slugD ...] [--date 'YYYY-MM-DD HH:MM']\n"
+        sys.exit("usage: apply_keywords.py <vault> --reason '...' [--run <id>] [--auto] [--remove] "
+                 "[--both] [--record-only] [--dry-run] slugA::slugB [slugC::slugD ...] "
+                 "[--date 'YYYY-MM-DD HH:MM']\n"
                  "  slugA::slugB writes [[slugB]] onto slugA only; --both also writes the reverse\n"
-                 "  --reason writes each changed note's history entry; --auto marks it a cycle write")
-    if auto and not reason:
-        sys.exit("error: --auto requires --reason, since an unattended write with no "
-                 "recorded reason cannot be audited at VERIFY")
+                 "  --reason is required for a write; it goes on each changed note's ledger line\n"
+                 "  --record-only writes the ledger line for a tag already in place, note untouched")
+    if not dry and not reason:
+        sys.exit("error: --reason is required: every write reaches the ledger, and a write "
+                 "with no recorded reason cannot be audited at VERIFY")
 
     # resolve all slugs first, so a typo fails before any write
     paths = {}
@@ -279,8 +274,14 @@ def main():
         print(f"dry run: {len(out)} tag(s), nothing written")
         return
 
-    any_write = False
-    changed = []
+    # Plan every edit in memory first: nothing is written until the ledger has accepted
+    # the lines, so an invalid entry leaves each note as it was.
+    original = {}
+    texts = {}
+    per_note = {}                      # path -> ["Keyword [[x]] gained", ...], in order
+    refusals = []
+    report = []
+    verbed = "removed" if remove else "gained"
     for a, b in out:
         # Membership is one-directional: a member points at its theme, never the
         # reverse. A theme's body is generated from those back-references, so a
@@ -288,20 +289,37 @@ def main():
         # the next `gen_themes` run, which makes it a silent no-op rather than a
         # visible error.
         theme = is_theme(paths[b])
-        act = drop_tag if remove else add_tag
-        wa = act(paths[a], b, date)
-        wb = act(paths[b], a, date) if (both and not theme) else None
-        if wa or wb:
-            any_write = True
-        verbed = "removed" if remove else "gained"
-        if wa:
-            changed.append((paths[a], f"Keyword [[{b}]] {verbed}"))
-        if wb:
-            changed.append((paths[b], f"Keyword [[{a}]] {verbed}"))
+        sides = [(a, b)] + ([(b, a)] if (both and not theme) else [])
+        got = []
+        for src, tag in sides:
+            path = paths[src]
+            if path not in texts:
+                original[path] = texts[path] = open(path, encoding="utf-8").read()
+            if record_only:
+                present = tag in links_in(split_note(texts[path])[0].get("keywords"))
+                if present == remove:
+                    refusals.append(f"{src} -> {tag}: --record-only needs the tag "
+                                    f"{'absent' if remove else 'present'} in the note already")
+                    got.append(False)
+                    continue
+                new = texts[path]
+                hit = True
+            else:
+                new = (edit_drop(texts[path], tag, date) if remove
+                       else edit_add(texts[path], tag, date, path))
+                hit = new is not None
+                if hit:
+                    texts[path] = new
+            got.append(hit)
+            if hit:
+                per_note.setdefault(path, []).append(f"Keyword [[{tag}]] {verbed}")
+        wa = got[0]
+        wb = got[1] if len(got) > 1 else None
         verb, already = ("removed", "already absent") if remove else ("applied", "already present")
+        if record_only:
+            verb = "recorded"
         if theme:
-            state = f"membership {verb} (one way, theme)" if wa else f"membership {already}"
-            print(f"{a} -> {b}: {state}")
+            report.append(f"{a} -> {b}: " + (f"membership {verb} (one way, theme)" if wa else f"membership {already}"))
         elif both:
             if wa and wb:
                 state = f"{verb} both ways"
@@ -309,34 +327,47 @@ def main():
                 state = already
             else:
                 state = f"half {already}"
-            print(f"{a} <-> {b}: {state}")
+            report.append(f"{a} <-> {b}: {state}")
         else:
-            print(f"{a} -> {b}: {verb if wa else already} (one way)")
-    if remove:
-        print("record each declined removal in augment_wiki/relations_dismissed.jsonl as "
-              '{"pair": [a, b], "ruled": "<date>", "ruling": "keep"} so it is not re-proposed')
+            report.append(f"{a} -> {b}: {verb if wa else already} (one way)")
+    if refusals:
+        for r in refusals:
+            print(f"REFUSED {r}", file=sys.stderr)
+        sys.exit("error: nothing written")
+
+    entries = []
+    for path, whats in per_note.items():
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        entries.append(ledger.wiki_entry(root, rel, f"{'; '.join(whats)}. {reason}", auto=auto, run=run))
+    try:
+        ledger.append(root, entries)
+    except ledger.LedgerError as e:
+        for p in e.problems:
+            print(f"LEDGER REFUSED {p}", file=sys.stderr)
+        sys.exit("error: the ledger refused the entry; no note was written")
+
+    written = []
+    for path in per_note:
+        if texts[path] != original[path]:
+            try:
+                _write(path, texts[path])
+            except OSError as e:
+                sys.exit(f"error: the ledger line for {os.path.relpath(path, root)} WAS written but the "
+                         f"note write failed ({e}); the ledger now claims a change the note lacks. "
+                         f"Fix the note by hand, or retry with the same pair and --record-only after "
+                         f"making the edit")
+            written.append(path)
+    for line in report:
+        print(line)
     print(f"done: {len(out)} pair(s), stamped {date}")
-    if changed and reason:
-        # One line per note actually changed, grouped so a note that gained two tags
-        # in one call carries one entry naming both, which is what a person reading
-        # the ledger wants and what `undo_run.py` reads back.
-        per_note = {}
-        for path, what in changed:
-            per_note.setdefault(path, []).append(what)
-        hist = os.path.join(root, "augment_wiki/history.jsonl")
-        with open(hist, "a", encoding="utf-8") as f:
-            for path, whats in per_note.items():
-                note = f"{'; '.join(whats)}. {reason}"
-                f.write(json.dumps(ledger_entry(root, path, note, auto, run),
-                                   ensure_ascii=False) + "\n")
-        print(f"history: {len(per_note)} entry(ies) appended"
-              f"{' (auto)' if auto else ''}{' run=' + run if run else ''}")
-        subprocess.run([sys.executable,
-                        os.path.join(os.path.dirname(os.path.abspath(__file__)), "compact_index.py"),
-                        root], check=False)
-    elif changed:
-        print("history: nothing appended (no --reason given); record the write yourself")
-    if any_write:
+    print(f"history: {len(entries)} entry(ies) appended"
+          f"{' (auto)' if auto else ''}{' run=' + run if run else ''}")
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                  "compact_index.py"), root], check=False)
+    if remove:
+        import dismiss_pairs
+        dismiss_pairs.record(root, [[a, b] for a, b in out], reason, keep=True)
+    if written:
         regenerate_views(root)
 
 

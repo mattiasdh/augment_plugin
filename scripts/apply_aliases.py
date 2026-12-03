@@ -18,9 +18,16 @@ strings only, never wikilinks, at most four, none equal to the title or the slug
 The frontmatter alone changes, with `generated.at` bumped, and with `--reason` the
 change reaches the ledger like any other write (`--auto --run <id>` for the
 nightly cycle's unattended backfill, so `undo_run.py` can lift a night back out).
+`--reason` is required for any write; without it the script refuses before touching
+anything. The ledger line is built and validated first and the note written only after
+the ledger accepts it; the line carries `prev`, the alias list before the write. If the
+note write then fails the error says the ledger already records it. `--record-only`
+writes the ledger line for an alias list a hand edit already put in place, note
+untouched (no `prev`, the earlier list being unknown), and refuses when the note's
+aliases are not as given.
 
-    python3 apply_aliases.py <vault> <slug> "alias one" "alias two" --reason "..." [--auto --run <id>]
-    python3 apply_aliases.py <vault> --from-file batch.json --reason "..." [--auto --run <id>]
+    python3 apply_aliases.py <vault> <slug> "alias one" "alias two" --reason "..." [--auto --run <id>] [--record-only]
+    python3 apply_aliases.py <vault> --from-file batch.json --reason "..." [--auto --run <id>] [--record-only]
             (batch.json maps slug to a list of aliases)
     python3 apply_aliases.py <vault> <slug> ... --dry-run   # check and state, write nothing
     python3 apply_aliases.py <vault> --next [N]             # the N notes the backfill should read next
@@ -35,8 +42,9 @@ source may offer a name the old one did not.
 import argparse, json, os, re, subprocess, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger
 from _gen_util import split_note, stamp, source_path
-from apply_keywords import ledger_entry, locate, bump_stamp, keywords_span
+from apply_keywords import locate, bump_stamp, keywords_span
 
 MAX_ALIASES, MAX_LEN = 4, 60
 CHECKED = "augment_wiki/aliases_checked.jsonl"
@@ -146,6 +154,11 @@ def check(root, slug, aliases):
     return path, errors
 
 
+def current_aliases(path):
+    fm, _ = split_note(open(path, encoding="utf-8").read())
+    return [str(x) for x in fm.get("aliases")] if isinstance(fm.get("aliases"), list) else []
+
+
 def write_aliases(path, aliases, date):
     """Replace or insert `aliases:` after `keywords:` (or the sources), bump generated.at. Returns changed."""
     text = open(path, encoding="utf-8").read()
@@ -186,6 +199,7 @@ def main():
     ap.add_argument("--run")
     ap.add_argument("--auto", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--record-only", action="store_true")
     ap.add_argument("--date", default=None)
     ap.add_argument("--next", nargs="?", const=20, type=int, metavar="N")
     a = ap.parse_args()
@@ -194,8 +208,9 @@ def main():
         for rel in next_candidates(root, a.next):
             print(rel)
         sys.exit(0)
-    if a.auto and not a.reason:
-        sys.exit("error: --auto requires --reason, since an unattended write with no recorded reason cannot be audited")
+    if not a.reason and not a.dry_run:
+        sys.exit("error: --reason is required: every write reaches the ledger, and a write with no "
+                 "recorded reason cannot be audited")
     if a.from_file:
         batch = json.load(open(a.from_file, encoding="utf-8"))
     elif a.slug:
@@ -222,30 +237,53 @@ def main():
         sys.exit(1 if refused else 0)
 
     date = a.date or stamp()
-    changed = []
+    plan = []                                   # (slug, path, aliases, prev)
     for slug, (path, aliases) in checked.items():
-        if write_aliases(path, aliases, date):
-            changed.append((path, aliases))
+        prev = current_aliases(path)
+        if a.record_only:
+            if prev != aliases:
+                sys.exit(f"error: {slug}: --record-only needs the note's aliases to be already "
+                         f"{aliases!r}, found {prev!r}; nothing written")
+            if aliases:
+                plan.append((slug, path, aliases, None))
+        elif prev != aliases:
+            plan.append((slug, path, aliases, prev))
+    entries = []
+    for slug, path, aliases, prev in plan:
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        what = f"Aliases set: {', '.join(aliases)}" if aliases else "Aliases removed"
+        extra = {"prev": prev} if prev is not None else {}
+        entries.append(ledger.wiki_entry(root, rel, f"{what}. {a.reason}", auto=a.auto, run=a.run, **extra))
+    try:
+        ledger.append(root, entries)
+    except ledger.LedgerError as e:
+        for p in e.problems:
+            print(f"LEDGER REFUSED {p}", file=sys.stderr)
+        sys.exit("error: the ledger refused the entry; no note was written")
+    if not a.record_only:
+        for slug, path, aliases, prev in plan:
+            try:
+                write_aliases(path, aliases, date)
+            except OSError as e:
+                sys.exit(f"error: the ledger line for {slug} WAS written but the note write failed "
+                         f"({e}); the ledger now claims a change the note lacks. Fix the note by "
+                         f"hand, then rerun with --record-only if the ledger line should stand")
             print(f"{slug}: aliases {', '.join(aliases) if aliases else 'removed'}")
-        else:
-            print(f"{slug}: aliases already as given")
     for slug, (path, aliases) in checked.items():
-        if not aliases:
+        if not any(p[0] == slug for p in plan) and not a.record_only:
+            print(f"{slug}: aliases already as given")
+    if a.record_only:
+        for slug, *_ in plan:
+            print(f"{slug}: aliases recorded, note untouched")
+    for slug, (path, aliases) in checked.items():
+        if not aliases and not a.record_only:
             rel = os.path.relpath(path, root).replace(os.sep, "/")
             mark_checked(root, rel, index_entry(root, rel).get("compiled"), date, a.reason)
             print(f"{slug}: recorded as checked, no second name")
-    if changed and a.reason:
-        hist = os.path.join(root, "augment_wiki/history.jsonl")
-        with open(hist, "a", encoding="utf-8") as f:
-            for path, aliases in changed:
-                what = f"Aliases set: {', '.join(aliases)}" if aliases else "Aliases removed"
-                f.write(json.dumps(ledger_entry(root, path, f"{what}. {a.reason}", a.auto, a.run),
-                                   ensure_ascii=False) + "\n")
-        print(f"history: {len(changed)} entry(ies) appended{' (auto)' if a.auto else ''}{' run=' + a.run if a.run else ''}")
+    if entries:
+        print(f"history: {len(entries)} entry(ies) appended{' (auto)' if a.auto else ''}{' run=' + a.run if a.run else ''}")
         subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "compact_index.py"), root],
                        check=False)
-    elif changed:
-        print("history: nothing appended (no --reason given); record the write yourself")
     sys.exit(1 if refused else 0)
 
 
