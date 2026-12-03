@@ -8,7 +8,7 @@ Deterministic implementations, **run and never read into context**. Every one ta
 |---|---|
 | `check_freshness.py` | Whether the working copy is behind the remote. Exits silently outside a vault, so it is safe as a global hook. `--hook` prints JSON. |
 | `detect_changes.py` | Re-hashes every indexed source against its recorded hash: drift, renames (old `=>` new, exact or edited, with git evidence), missing with candidate counts, reappeared paths; `--json` for one object per finding. The staleness detector. |
-| `record_rename.py` | Records a source rename (`'OLD' '=>' 'NEW'`), deletion (`--deleted`, keep/rebuild/supersede) or restore (`--restore`) with every citing note's ledger line and citation text; `--from-detect --auto --run ID` is the nightly path, and signals exceptional deletions with their restore command. |
+| `record_rename.py` | Records a source rename (`'OLD' '=>' 'NEW'`), deletion (`--deleted`, keep/rebuild/supersede) or restore (`--restore`) with every citing note's ledger line and citation text; `--repoint PATH` repairs a note still citing a retired source; `--from-detect --auto --run ID` is the nightly path, and signals exceptional deletions with their restore command. |
 | `conformance.py` | The wiki-integrity gate. Exit 1 on defects, advisories are non-blocking. Run before every commit. |
 | `hash_source.py` | One file's content hash, printed bare; several files, or `--path`, print `<hash> <path>` per line. The byte rule is exact; never reimplement it. |
 | `self_check.py` | The plugin checks itself: every script parses on the running Python, every script a hook, skill, rule or reference names exists. Takes no vault. Run before a plugin fix is released. |
@@ -25,18 +25,19 @@ Deterministic implementations, **run and never read into context**. Every one ta
 | Script | What it does |
 |---|---|
 | `compact_index.py` | Rebuilds `index.jsonl` from `history.jsonl`, last entry per id, and projects each wiki note's `used` from `usage.jsonl`. **Never hand-edit the index**; append to history and run this. |
-| `apply_aliases.py` | Writes a wiki note's `aliases:`, refusing any name none of its sources carries. `--auto --run <id> --reason` marks the nightly backfill. |
-| `apply_keywords.py` | Applies keyword and anchor writes to note bodies and records them. `--auto --run <id> --reason` marks an unattended write. |
-| `undo_run.py` | Reverts every write a run made. `--dry-run` first; `--only slugA::slugB` for a single one. |
+| `apply_aliases.py` | Writes a wiki note's `aliases:`, refusing any name none of its sources carries. `--reason` is mandatory; `--auto --run <id>` marks the nightly backfill; `--record-only` records an alias already written; `--remove [--no-link]`. |
+| `apply_keywords.py` | Applies keyword and anchor writes to note bodies and records them. `--reason` is mandatory; `--auto --run <id>` marks an unattended write; `--record-only` records a tag already written; `--remove [--no-link]`. |
+| `undo_run.py` | Reverts every write a run made, alias writes included (it says what it cannot revert). `--dry-run` first; `--only slugA::slugB` for a single one. |
 | `dismiss_pairs.py` | Appends declined convergence pairs to the sidecar, so a rejected pair does not resurface. |
 | `restyle_queue.py` | Tracks which notes a writing-rule change has already been rebuilt under. |
 | `sync_source_state.py` | Writes each processed source's `augment:` (`#processed #linked` or `#unlinked`) and `wiki:` lines together from the index, never one without the other. Run after compaction; frontmatter only, hash-checked per file; a status the person set (`#excluded`, `#to-process`) is reported as a `CONFLICT`, never overwritten. `sync_backlinks.py` is a deprecated alias for it. |
 | `source_write.py` | The only writer into a person's source: `set` a system key (`augment:` limited to the four statuses, `created:`, `updated:`, `assisted_by:`), hash-checked to stay unchanged, or add a `callout`, checked to alter no existing text. Both tiers use it. |
 | `migrate_hash_v2.py` | One-time: re-stamps a vault's ledger from the pre-v2026-09-24 hash to the frontmatter-excluding one. Dry run by default; refuses while any source has drifted. |
-| `verify_queue.py` | Owns the curated tail of `verify-queue.md`: `add --type --text --ask` (prints the id), `hold ID --note`, `resolve ID --note` (moves the item to `verify-queue.archive.md`), `list`, `archive [--all-resolved]`. Never edit the tail by hand. |
-| `run_marker.py` | Writes one run marker (`<op>_run`: id `<op>-run-<date>`, `ran`, never `date`) through `ledger.py`; `--field k=v`, `--phases JSON`. Prints the id. |
+| `ledger.py` | Module, not a command: the one validated ledger writer every script, the runner and (in TypeScript) the connector use, against `schema/write-profile.json`. |
+| `verify_queue.py` | Owns the curated tail of `verify-queue.md`: `add --type --text --ask` (prints the id), `hold ID --note`, `resolve ID --note` (moves the item to `verify-queue.archive.md`), `resolve ID --observation`, `list`, `archive [--all-resolved]`, `log`. Never edit the tail by hand. |
+| `run_marker.py` | Writes one run marker (`<op>_run`: id `<op>-run-<date>`, `ran`, never `date`) through `ledger.py`; `--field k=v`, `--phases JSON`. Prints the id. `--next-id` prints the id the next marker would get and writes nothing; `--id` writes under an id fixed earlier. |
 | `note_record.py` | Appends one source (`source --id --kind --hash --status --processed --produced ...`) or wiki-note (`wiki --rel --note [--auto --run --set k=v]`) ledger line with the `ledger.py` builders; refused whole when the write profile would refuse it. `--dry-run` prints without writing. |
-| `verify_close.py` | Closes a sweep: freshness, compaction, source state, views and conformance (stops on a defect unless `--accept-defect`), queue archive, the `verify_run` marker, then commits `VERIFY <date>: <summary>` with `--trailer` lines and pushes to `--branch` (default `main`; a rejected push is fetched and merged, never rebased, up to 4 tries). `--no-push` stops after the commit. A sweep that wrote nothing commits nothing. |
+| `verify_close.py` | Closes a sweep: freshness, compaction, source state, views and conformance (stops on a defect unless `--accept-defect`), queue archive, the `verify_run` marker, then commits `VERIFY <date>: <summary>` with `--trailer` lines and pushes to `--branch` (default `main`; a rejected push is fetched and merged, never rebased, up to 4 tries). `--no-push` stops after the commit; `--no-commit` leaves the writes staged-free for the caller; `--accept-defect 'substr -- reason'` lets a named conformance defect pass. A sweep that wrote nothing commits nothing. |
 | `observe.py` | Logs a System observation (`add --where --what --fix`) as a pending file that `gen_verify_queue.py` merges into the queue; a subagent reports it in its result instead. |
 
 ## Generators

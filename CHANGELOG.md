@@ -4,9 +4,29 @@ Dated releases. The semver field in `plugin.json` carries the same date as `year
 
 ## v2026-12-03
 
+### New
+
+**Every write of vault state goes through one validated writer.** `schema/write-profile.json` defines the shapes new ledger lines must meet (source, wiki note, run marker, event, tooling), and `scripts/ledger.py` builds and validates them: it names every problem, writes nothing if any entry fails, and appends under a lock. Strict on write, lenient on read: compaction and replay still accept every line the ledger has ever carried, name a torn line by number and report, never drop, what the legacy schema refuses. The Tier 2 runner's `append_history` and the connector's `append_history` check against the same profile, and the connector's `source_set` now validates the `augment` value too.
+
+**A rename, a deletion or a restore is one command.** `record_rename.py` records the pair, repoints every citing note's ledger line and citation text, compacts, syncs source state and runs conformance; `--deleted` and `--restore` cover the other two, a rename recorded by mistake is undone by recording the reverse, and `--from-detect --auto --run ID` is the nightly path, signalling exceptional deletions with their restore command. `detect_changes.py` now prints `RENAME  OLD => NEW`, and `--json` gives one object per finding. Conformance fails on a note that cites a retired source and names the `record_rename.py --repoint` that repairs it.
+
+**A sweep closes with one command, and the queue has one owner.** `verify_close.py --summary` runs freshness, compaction, source state, views and conformance, archives resolved items, writes the `verify_run` marker and commits `VERIFY <date>: <summary>` (`--no-push`, `--no-commit`, `--trailer`, `--accept-defect 'substr -- reason'`). `verify_queue.py` (formerly `queue.py`) owns the curated tail: `add`, `hold`, `resolve` (`--observation`), `list`, `archive [--all-resolved]`, `log`, with one id grammar and blank-line separation kept. `observe.py` logs a System observation, `run_marker.py` writes every run marker in one shape (`--next-id`, `--id`), and `note_record.py` writes source and wiki-note ledger lines.
+
+### Change
+
+**Tag and alias writes always reach the ledger.** `apply_keywords.py` and `apply_aliases.py` require `--reason`; `--record-only` records a write already in the note, and `--remove` (with `--no-link` for rejections) records no keep ruling. `undo_run.py` now reverts alias writes, using the written list the ledger line carries, and says what it cannot revert. `sync_source_state.py` writes `augment:` and `wiki:` together from the index, so a harvest no longer leaves a `wiki:` line with no status; `sync_backlinks.py` stays as a deprecated wrapper for one release. The skills and reference call these commands instead of describing hand steps.
+
 ### Bug fix
 
 **A python3 without PyYAML stops with one line, and the queue's Skills section stops flagging memories with nothing to promote.** `_gen_util.py` and `detect_changes.py` now exit naming the interpreter and the `pip install --user pyyaml` to run for it, where they crashed on a bare `ModuleNotFoundError`. The Skills section lists but no longer flags a skill that carries `moved_to:` or whose MEMORY.md holds only `PROMOTED` lines.
+
+### Release checklist
+
+1. Merge to `main`.
+2. Connector: `cd connector && npm ci && npx wrangler deploy` (activate then prints `write profile v1`).
+3. In the vault, set `plugin_version` in `augment_wiki/config.yaml`.
+4. Run `record_rename.py <vault> --repoint` for each of the two retired citations conformance names.
+5. Run `verify_queue.py <vault> archive --all-resolved` once.
 
 ## v2026-11-22
 
