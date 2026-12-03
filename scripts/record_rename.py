@@ -7,20 +7,23 @@ them; nothing hand-writes these ledger lines.
 
 **A rename** (`OLD => NEW`) appends, through `ledger.py`, in one all-or-nothing write:
 the old entry `renamed` with `renamed_to` and the date; the new entry with the old kind,
-processed date and produced list, and the old hash; and every citing wiki note's entry
+processed date and produced list, and the old hash (an excluded source keeps its status and
+`declared` date, and has no citing notes; renaming a deleted entry, the sweep correcting a
+nightly deletion, makes the new one `processed`); and every citing wiki note's entry
 (the union of the index's `compiled_from` citations and the source's `produced`) with
 `compiled_from` repointed, keeping the hash it was compiled from. Where the basename
 changed, the citation text in each citing note is rewritten too, in three places only:
 the frontmatter `sources:` entry, `Source: [[...]]` lines under `## Links`, and wikilinks
 in `## Decisions`. Exact targets only: `[[old|L]]` and `[[old#H]]` keep their label and
 heading, `[[old-other]]` is left alone, an occurrence Obsidian already updated is skipped,
-and line endings and a BOM are kept. The count rewritten is named on the note's ledger
-line, which is written before the note, so every edit is audited and revertible.
+and line endings and a BOM are kept. Each citing note's ledger line carries the rewrite as
+`rewrote: {"from": <old basename>, "to": <new basename>, "count": <n>}` (per write, never
+carried) and names it in its note; the line is written before the note file.
 A file whose content changed in the move is refused unless `--edited` (or `--from-detect`
 recognising it): then the new hash is recorded and the citing notes are marked `#stale`
 with a `stale_reason` naming the rename, for the cycle's rebuild phase.
 
-**A deletion** (`--deleted OLD`) records the entry `deleted` with the date, and the choice
+**A deletion** (`--deleted OLD`, a processed or excluded source) records the entry `deleted` with the date, and the choice
 for its citing notes: `--keep` (default; the nightly path) keeps the citation as a record
 of what was read, adding OLD to the note's `keep_citation` list, which accumulates and is
 carried from line to line; `--rebuild` marks them `#stale` to be rebuilt without it;
@@ -43,6 +46,12 @@ or a declared rule path) is left with no source, when 5 or more sources are dele
 the run, or when a deleted source is cited; it is still recorded, and the signal names
 the deleting commit and the `git checkout <commit>^ -- <paths>` line that brings the
 files back (`signal_lines`).
+
+**Reversal is done by recording the reverse**, never by editing the ledger: undo a rename
+with `git mv NEW OLD` and `record_rename.py <vault> NEW '=>' OLD` (which repoints the
+citing notes and rewrites their citation text back), a deletion with `git checkout
+<commit>^ -- OLD` and `--restore OLD`, a restore with `git rm OLD` and `--deleted OLD`.
+`undo_run.py <vault> <run>` prints those commands for a night's writes.
 
 Idempotent: a rename, deletion or restore already recorded is reported `already
 recorded` and nothing is written. After any write the command runs compaction,
@@ -256,6 +265,20 @@ def _citing(vault, state, sid):
     return live, [w for w in ids if w not in live]
 
 
+CARRY = ("kind", "hash", "processed", "produced", "declared")
+
+
+def _carry(o, id_, status, note, **extra):
+    """A source line for `id_` carrying what `o` had (kind, hash, processed, produced or,
+    for an excluded source, declared), with the given status, note and extra keys."""
+    e = {"id": id_}
+    for k in CARRY:
+        if k in o:
+            e[k] = list(o[k]) if k == "produced" else o[k]
+    e.update(status=status, note=note, **extra)
+    return e
+
+
 def _write(vault, entries, files):
     """Append the entries (all or nothing), then write the note files."""
     ledger.append(vault, entries)
@@ -274,8 +297,9 @@ def record_pair(vault, old, new, edited=False, auto=False, run=None):
         if nfc(str(o.get("renamed_to", ""))) == new and ne and ne.get("status") not in RETIRED:
             return [f"already recorded: {old} => {new}"]
         raise Refused(f"{old} is already recorded as renamed to {o.get('renamed_to')}")
-    if o.get("status") not in ("processed", "deleted"):
-        raise Refused(f"{old} has status {o.get('status')!r}; only a processed or deleted source is renamed")
+    if o.get("status") not in ("processed", "excluded", "deleted"):
+        raise Refused(f"{old} has status {o.get('status')!r}; only a processed, excluded or deleted "
+                      "source is renamed")
     if resolve(vault, old):
         raise Refused(f"{old} still exists on disk; a rename leaves no file at the old path")
     np = resolve(vault, new)
@@ -284,19 +308,17 @@ def record_pair(vault, old, new, edited=False, auto=False, run=None):
     if ne and ne.get("status") not in RETIRED:
         raise Refused(f"{new} is already a live source in the ledger")
     h = content_hash(np)
-    changed = h != o.get("hash")
+    changed = bool(o.get("hash")) and h != o.get("hash")      # an unhashed excluded source cannot be compared
     if changed and not edited:
         raise Refused(f"{new} hashes {h}, not the recorded {o.get('hash')}: its content changed in the "
                       "move; pass --edited to record the new hash and mark the citing notes #stale")
     d = today()
     label = "RENAME (edited)" if changed else "RENAME"
-    produced = list(o.get("produced") or [])
-    old_e = ledger.source_entry(old, o.get("kind"), o.get("hash"), "renamed", o.get("processed"), produced,
-                                note=f"renamed to {new} ({d}, record_rename.py)", renamed_to=new)
-    old_e["renamed"] = d
-    new_e = ledger.source_entry(new, o.get("kind"), h, "processed", o.get("processed"), produced,
-                                note=f"renamed from {old} ({d}, record_rename.py)"
-                                + (f"; edited in the move, hash {o.get('hash')} -> {h}" if changed else ""))
+    old_e = _carry(o, old, "renamed", f"renamed to {new} ({d}, record_rename.py)", renamed_to=new, renamed=d)
+    new_e = _carry(o, new, "processed" if o.get("status") == "deleted" else o.get("status"),
+                   f"renamed from {old} ({d}, record_rename.py)"
+                   + (f"; edited in the move, hash {o.get('hash')} -> {h}" if changed else ""))
+    new_e["hash"] = h
     entries = [_mark(old_e, auto, run), _mark(new_e, auto, run)]
     files, out = [], [f"RECORDED  {label}  {old} => {new}"]
     ob, nb = base(old), base(new)
@@ -319,6 +341,7 @@ def record_pair(vault, old, new, edited=False, auto=False, run=None):
                                                       f"hash {o.get('hash')} -> {h}. Rebuild queued.")
         note = f"citation repointed: {old} => {new}" + (
             f"; {n} citation occurrence(s) rewritten in the note text" if n else "")
+        over["rewrote"] = {"from": ob, "to": nb, "count": n}
         entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
         out.append(f"  repointed {w} (text: {n})" + ("  marked #stale" if changed else ""))
     out += [f"  skipped {w}: cited, but no ledger entry and no file" for w in skipped]
@@ -337,14 +360,13 @@ def record_deletion(vault, old, choice="keep", auto=False, run=None):
         return [f"already recorded: {old} deleted"]
     if o.get("status") == "renamed":
         raise Refused(f"{old} is recorded as renamed to {o.get('renamed_to')}, not deleted")
-    if o.get("status") != "processed":
-        raise Refused(f"{old} has status {o.get('status')!r}; only a processed source is recorded deleted")
+    if o.get("status") not in ("processed", "excluded"):
+        raise Refused(f"{old} has status {o.get('status')!r}; only a processed or excluded source "
+                      "is recorded deleted")
     if resolve(vault, old):
         raise Refused(f"{old} still exists on disk")
     d = today()
-    e = ledger.source_entry(old, o.get("kind"), o.get("hash"), "deleted", o.get("processed"),
-                            list(o.get("produced") or []), note=f"deleted ({d}); citing notes: {choice}")
-    e["deleted"] = d
+    e = _carry(o, old, "deleted", f"deleted ({d}); citing notes: {choice}", deleted=d)
     entries = [_mark(e, auto, run)]
     citing, skipped = _citing(vault, state, old)
     out = [f"RECORDED  DELETED  {old}  ({choice}: {len(citing)} citing note(s))"]
@@ -384,11 +406,12 @@ def record_restore(vault, path, auto=False, run=None):
     if not fp:
         raise Refused(f"{path} is not on disk; restore the file first (see the deletion signal)")
     d = today()
-    e = ledger.source_entry(path, o.get("kind"), o.get("hash"), "processed", o.get("processed"),
-                            list(o.get("produced") or []), note=f"restored ({d}): the deleted path is back on disk")
+    was_excluded = "declared" in o and "processed" not in o
+    e = _carry(o, path, "excluded" if was_excluded else "processed",
+               f"restored ({d}): the deleted path is back on disk")
     entries = [_mark(e, auto, run)]
     out = [f"RECORDED  RESTORED  {path}"]
-    if content_hash(fp) != o.get("hash"):
+    if o.get("hash") and content_hash(fp) != o.get("hash"):
         out.append("  its content differs from the recorded hash; the next detect reports it as drift")
     for w in find_citing(state, path):
         cur = ledger.current_entry(vault, w)

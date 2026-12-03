@@ -466,3 +466,129 @@ def test_keep_citation_in_profile():
                                     "flags": 0})), keep_citation=[SOURCE_ID])
     assert ledger.validate(e) == []
     assert "keep_citation" not in ledger._PER_WRITE
+
+
+# ---- fix round 1: excluded sources, the rewrote field, reversal ----
+
+def add_excluded(vault, sid, text):
+    p = vault / sid
+    p.write_text(text, encoding="utf-8")
+    e = {"id": sid, "kind": "note", "hash": content_hash(str(p)), "status": "excluded", "declared": "2026-11-01"}
+    for name in ("history.jsonl", "index.jsonl"):
+        f = vault / "augment_wiki" / name
+        rows = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+        write_jsonl(f, rows + [e])
+    return e
+
+
+def test_excluded_rename_recorded(tmp_repo_vault):
+    ex, moved = f"{FOLDER}/private.md", f"{FOLDER}/2026/private.md"
+    e = add_excluded(tmp_repo_vault, ex, "# Private\n\nInvented private text.\n")
+    commit(tmp_repo_vault, "excluded")
+    (tmp_repo_vault / FOLDER / "2026").mkdir()
+    git(tmp_repo_vault, "mv", ex, moved)
+    commit(tmp_repo_vault, "move")
+    out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
+    assert f"RECORDED  RENAME  {ex} => {moved}" in out and "REFUSED" not in out
+    old, new = last(tmp_repo_vault, ex), last(tmp_repo_vault, moved)
+    assert (old["status"], old["renamed_to"], old["declared"]) == ("renamed", moved, "2026-11-01")
+    assert "processed" not in old and "produced" not in old
+    assert (new["status"], new["declared"], new["hash"]) == ("excluded", "2026-11-01", e["hash"])
+    assert "processed" not in new and "produced" not in new
+
+
+def test_excluded_deletion_recorded(tmp_repo_vault):
+    ex = f"{FOLDER}/private.md"
+    add_excluded(tmp_repo_vault, ex, "# Private\n\nInvented private text.\n")
+    commit(tmp_repo_vault, "excluded")
+    git(tmp_repo_vault, "rm", "-q", ex)
+    commit(tmp_repo_vault, "delete")
+    out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
+    assert f"RECORDED  DELETED  {ex}" in out and "REFUSED" not in out
+    e = last(tmp_repo_vault, ex)
+    assert (e["status"], e["declared"], e["deleted"]) == ("deleted", "2026-11-01", ledger_today())
+    assert "processed" not in e and "produced" not in e
+
+
+def test_rename_from_deleted_becomes_processed(tmp_repo_vault):
+    git(tmp_repo_vault, "rm", "-q", SOURCE_ID)
+    commit(tmp_repo_vault, "delete")
+    ok(tmp_repo_vault, "--deleted", SOURCE_ID)
+    (tmp_repo_vault / FOLDER).mkdir(parents=True, exist_ok=True)    # git rm took the emptied folders
+    (tmp_repo_vault / NEW_ID).write_text(REPO_SOURCE_TEXT, encoding="utf-8")   # it was a move after all
+    ok(tmp_repo_vault, SOURCE_ID, "=>", NEW_ID)
+    assert last(tmp_repo_vault, NEW_ID)["status"] == "processed"
+    assert "keep_citation" not in last(tmp_repo_vault, NOTE_ID)
+
+
+def test_rewrote_field_per_write(tmp_repo_vault):
+    (tmp_repo_vault / NOTE_ID).write_text(CITING_NOTE, encoding="utf-8")
+    commit(tmp_repo_vault, "note")
+    move(tmp_repo_vault)
+    ok(tmp_repo_vault, SOURCE_ID, "=>", NEW_ID)
+    assert last(tmp_repo_vault, NOTE_ID)["rewrote"] == {"from": "sample-source", "to": "renamed-source", "count": 3}
+    assert "rewrote" not in ledger.wiki_entry(str(tmp_repo_vault), NOTE_ID, "next write")
+
+
+def test_folder_move_rewrote_count_zero(tmp_repo_vault):
+    moved = f"{FOLDER}/2026/sample-source.md"
+    (tmp_repo_vault / FOLDER / "2026").mkdir()
+    move(tmp_repo_vault, SOURCE_ID, moved)
+    ok(tmp_repo_vault, SOURCE_ID, "=>", moved)
+    assert last(tmp_repo_vault, NOTE_ID)["rewrote"] == {"from": "sample-source", "to": "sample-source", "count": 0}
+
+
+def test_reverse_rename_restores_citations(tmp_repo_vault):
+    (tmp_repo_vault / NOTE_ID).write_text(CITING_NOTE, encoding="utf-8")
+    commit(tmp_repo_vault, "note")
+    h = index(tmp_repo_vault)[SOURCE_ID]["hash"]
+    move(tmp_repo_vault)
+    ok(tmp_repo_vault, SOURCE_ID, "=>", NEW_ID)
+    assert (tmp_repo_vault / NOTE_ID).read_text(encoding="utf-8") != CITING_NOTE
+    move(tmp_repo_vault, NEW_ID, SOURCE_ID)
+    ok(tmp_repo_vault, NEW_ID, "=>", SOURCE_ID)
+    assert (tmp_repo_vault / NOTE_ID).read_text(encoding="utf-8") == CITING_NOTE
+    note = last(tmp_repo_vault, NOTE_ID)
+    assert note["compiled_from"] == [{"source": SOURCE_ID, "hash": h}]
+    assert note["rewrote"] == {"from": "renamed-source", "to": "sample-source", "count": 3}
+    assert (last(tmp_repo_vault, SOURCE_ID)["status"], last(tmp_repo_vault, NEW_ID)["status"]) == ("processed", "renamed")
+
+
+def undo(vault, *args):
+    out = subprocess.run([sys.executable, str(SCRIPTS / "undo_run.py"), str(vault), RUN, *args],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    return out.stdout
+
+
+def test_undo_prints_reversing_commands(tmp_repo_vault):
+    (tmp_repo_vault / NOTE_ID).write_text(CITING_NOTE, encoding="utf-8")
+    other = f"{FOLDER}/other source.md"
+    add_sources(tmp_repo_vault, {other: "# Other\n\nInvented other text.\n"}, cited_by=[NOTE_ID])
+    commit(tmp_repo_vault, "seed")
+    move(tmp_repo_vault)
+    git(tmp_repo_vault, "rm", "-q", other)
+    commit(tmp_repo_vault, "delete other")
+    sha = git(tmp_repo_vault, "log", "-1", "--format=%h").strip()
+    ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
+    commit(tmp_repo_vault, "nightly record")
+    before = hist_bytes(tmp_repo_vault)
+    out = undo(tmp_repo_vault)
+    assert hist_bytes(tmp_repo_vault) == before                       # never a ledger-only revert
+    lines = out.splitlines()
+    i = lines.index(f"NOT REVERTED: {SOURCE_ID} renamed to {NEW_ID}; reverse it by recording the reverse, "
+                    "run from the vault:")
+    assert lines[i + 1] == f"  git mv '{NEW_ID}' '{SOURCE_ID}'"
+    assert lines[i + 2].endswith(f"record_rename.py {tmp_repo_vault} '{NEW_ID}' '=>' '{SOURCE_ID}'")
+    j = lines.index(f"NOT REVERTED: {other} recorded deleted; reverse it by recording the reverse, "
+                    "run from the vault:")
+    assert lines[j + 1] == f"  git checkout {sha}^ -- '{other}'"
+    assert lines[j + 2].endswith(f"--restore '{other}'")
+    assert any(l.startswith(f"NOT REVERTED: {NOTE_ID} (citation repointed") for l in lines)
+    for cmd in lines[i + 1:i + 3] + lines[j + 1:j + 3]:                # the commands work as printed
+        r = subprocess.run(cmd.strip(), shell=True, cwd=str(tmp_repo_vault), capture_output=True, text=True)
+        assert r.returncode == 0, (cmd, r.stdout, r.stderr)
+    assert (tmp_repo_vault / NOTE_ID).read_text(encoding="utf-8") == CITING_NOTE
+    assert last(tmp_repo_vault, SOURCE_ID)["status"] == "processed"
+    assert last(tmp_repo_vault, other)["status"] == "processed"
+    assert "keep_citation" not in last(tmp_repo_vault, NOTE_ID)

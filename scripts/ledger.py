@@ -80,6 +80,8 @@ def _type_problem(key, value, typ):
         ok = value is True
     elif typ == "string[]":
         ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+    elif typ == "object":
+        ok = isinstance(value, dict)
     elif typ == "object[]":
         ok = isinstance(value, list) and all(isinstance(v, dict) for v in value)
     else:
@@ -143,7 +145,9 @@ def _check(entry, spec, kind, prefix=""):
                     problems.append(f"{prefix}{key}: {entry[key]!r} does not match the id, expected {want!r}")
     for key, item_spec in spec.get("items", {}).items():
         value = entry.get(key)
-        if isinstance(value, list):
+        if isinstance(value, dict):
+            problems += _check(value, item_spec, kind, f"{prefix}{key}: ")
+        elif isinstance(value, list):
             for n, item in enumerate(value):
                 if isinstance(item, dict):
                     problems += _check(item, item_spec, kind, f"{prefix}{key}[{n}]: ")
@@ -321,14 +325,14 @@ def _note_facts(path):
 
 
 # Keys a write states for itself, never carried from the note's previous line.
-_PER_WRITE = ("note", "auto", "run", "prev", "aliases")
+_PER_WRITE = ("note", "auto", "run", "prev", "aliases", "rewrote")
 
 
 def wiki_entry(vault, rel, note, auto=False, run=None, **overrides):
     """A wiki-note line built from the note's current entry (see `current_entry`).
 
     Carries the note's state (every key the profile knows for a wiki entry) and
-    drops what belonged to the previous write (`note`, `auto`, `run`, `prev`, `aliases`) and
+    drops what belonged to the previous write (`note`, `auto`, `run`, `prev`, `aliases`, `rewrote`) and
     what the index only projects (`used`). A note with no entry anywhere in the
     ledger is read from its own frontmatter. The title falls back to the note's
     H1, never to "". `overrides` are applied last; an override of None removes the key.

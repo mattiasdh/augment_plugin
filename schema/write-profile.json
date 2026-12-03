@@ -1,13 +1,13 @@
 {
   "version": "1",
-  "description": "The shapes a NEW ledger line must meet, per entry kind: strict on write. The legacy schemas (history-entry.json, index-entry.json) stay the lenient read definition, since the ledger is never rewritten. Read by scripts/ledger.py and by the connector, neither with a schema library, so the format is a plain table. Per kind: `required` and `optional` map a key to a type; `open` false refuses any key in neither; `forbidden` maps a key to the reason it is refused; `enums` list allowed values; `patterns` are regexes a string value (or each string in a list) must match in full (Python re.fullmatch; JavaScript test() without the m flag), written in Python syntax (a reader in JavaScript rewrites `(?P<name>` to `(?<name>`); `when` is a list of rules applied when every key in a rule's `if` holds one of its listed values: the rule's `required` keys become required, its `optional` keys stop being required (still type-checked when present), and its `forbidden` keys are refused; `from_id` requires a key to equal a template filled from the id pattern's named groups; `items` gives the same table for each object of an `object[]` value. Types: string, text (non-empty after trimming), date and datetime (per `formats`), count (an integral number >= 0, so 1.0 counts as JavaScript's Number.isInteger says; never a boolean), true (exactly true), string[], object[], any.",
+  "description": "The shapes a NEW ledger line must meet, per entry kind: strict on write. The legacy schemas (history-entry.json, index-entry.json) stay the lenient read definition, since the ledger is never rewritten. Read by scripts/ledger.py and by the connector, neither with a schema library, so the format is a plain table. Per kind: `required` and `optional` map a key to a type; `open` false refuses any key in neither; `forbidden` maps a key to the reason it is refused; `enums` list allowed values; `patterns` are regexes a string value (or each string in a list) must match in full (Python re.fullmatch; JavaScript test() without the m flag), written in Python syntax (a reader in JavaScript rewrites `(?P<name>` to `(?<name>`); `when` is a list of rules applied when every key in a rule's `if` holds one of its listed values: the rule's `required` keys become required, its `optional` keys stop being required (still type-checked when present), and its `forbidden` keys are refused; `from_id` requires a key to equal a template filled from the id pattern's named groups; `items` gives the same table for each object of an `object[]` value, or for an `object` value itself. Types: string, text (non-empty after trimming), date and datetime (per `formats`), count (an integral number >= 0, so 1.0 counts as JavaScript's Number.isInteger says; never a boolean), true (exactly true), string[], object (a JSON object; `items` gives its table), object[], any.",
   "formats": {
     "date": "^\\d{4}-\\d{2}-\\d{2}$",
     "datetime": "^\\d{4}-\\d{2}-\\d{2}( \\d{2}:\\d{2})?$"
   },
   "kinds": {
     "source": {
-      "description": "A source note in the person's tree; the id is its vault-relative path. An excluded source is declared, never read or processed: it carries a declared date, a hash only if one was taken, and no processed date or produced list.",
+      "description": "A source note in the person's tree; the id is its vault-relative path. An excluded source is declared, never read or processed: it carries a declared date, a hash only if one was taken, and no processed date or produced list. A renamed or deleted line carries what the entry had before: a processed source's hash, processed date and produced list, an excluded source's declared date (and hash if one was taken), so those keys are optional on it.",
       "open": false,
       "required": {
         "id": "text",
@@ -32,7 +32,8 @@
         "status": ["processed", "excluded", "renamed", "deleted"]
       },
       "when": [
-        {"if": {"status": ["excluded"]}, "required": ["declared"], "optional": ["hash"], "forbidden": ["processed", "produced"]}
+        {"if": {"status": ["excluded"]}, "required": ["declared"], "optional": ["hash"], "forbidden": ["processed", "produced"]},
+        {"if": {"status": ["renamed", "deleted"]}, "optional": ["hash", "processed", "produced"]}
       ],
       "patterns": {
         "id": "^(?!augment_wiki/|/).+\\.md$",
@@ -43,7 +44,7 @@
       }
     },
     "wiki": {
-      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind. `aliases` (alias writes only) is the list the write left on the note, and `prev` the list it replaced; undo compares `aliases` with the note, never the note prose. `keep_citation` is state, carried from line to line: the deleted sources whose citation the note keeps as a record of what was read (record_rename.py --deleted --keep adds one, --restore drops it).",
+      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind. `aliases` (alias writes only) is the list the write left on the note, and `prev` the list it replaced; undo compares `aliases` with the note, never the note prose. `keep_citation` is state, carried from line to line: the deleted sources whose citation the note keeps as a record of what was read (record_rename.py --deleted --keep adds one, --restore drops it). `rewrote` (rename lines only, per write, never carried) is the citation-text rewrite a rename made: the old and new basenames and the occurrences changed.",
       "open": false,
       "required": {
         "id": "text",
@@ -67,7 +68,8 @@
         "prev": "string[]",
         "aliases": "string[]",
         "retired": "true",
-        "keep_citation": "string[]"
+        "keep_citation": "string[]",
+        "rewrote": "object"
       },
       "enums": {
         "type": ["concept", "entity", "theme", "tension", "hub"],
@@ -83,6 +85,11 @@
         {"if": {"type": ["concept", "entity"]}, "required": ["kind"]}
       ],
       "items": {
+        "rewrote": {
+          "open": false,
+          "required": {"from": "text", "to": "text", "count": "count"},
+          "optional": {}
+        },
         "compiled_from": {
           "open": false,
           "required": {"source": "text", "hash": "string"},

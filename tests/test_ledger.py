@@ -255,3 +255,20 @@ def test_regexes_find_whole_ids_in_a_queue_line():
     assert m and m.group(0) == "CV-2026-08-29-1"
     m = ledger.QUEUE_ID_RE.search("- Q-1203-12 | a question")
     assert m and m.group(0) == "Q-1203-12"
+
+
+def test_rewrote_object_shape():
+    good = dict(NOTE_ENTRY, rewrote={"from": "a", "to": "b", "count": 2})
+    assert ledger.validate(good) == []
+    bad = ledger.validate(dict(NOTE_ENTRY, rewrote={"from": "a", "count": -1, "extra": 1}))
+    assert any("rewrote: missing required key 'to'" in p for p in bad), bad
+    assert any("rewrote: unexpected key 'extra'" in p for p in bad), bad
+    assert any("rewrote must be object" in p for p in ledger.validate(dict(NOTE_ENTRY, rewrote=[1])))
+    assert "rewrote" in ledger._PER_WRITE
+
+
+def test_renamed_and_deleted_carry_excluded_shape():
+    base = {"id": SOURCE_ID, "kind": "note", "hash": "0a1b2c3d", "declared": "2026-11-01", "note": "x"}
+    assert ledger.validate(dict(base, status="renamed", renamed_to="notes/x.md", renamed="2026-12-03")) == []
+    assert ledger.validate(dict(base, status="deleted", deleted="2026-12-03")) == []
+    assert ledger.validate(dict(base, status="excluded", processed="2026-11-01"))   # still forbidden there

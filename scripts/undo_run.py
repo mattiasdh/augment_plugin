@@ -28,14 +28,25 @@ ledger line carries, through apply_aliases' own writer, with a ledger line of it
 are printed as `NOT REVERTED: <what>`: an alias line with no `prev` or no `aliases` (the list it wrote, which the run is compared against, never the prose) (written with
 `--record-only`, the earlier list unknown), aliases the person has changed since the
 run wrote them (never overwritten), and mints. Anything else autonomous that is neither
-a tag nor an alias nor a mint is listed the same way. Undoing a tag passes `--no-link`,
+a tag nor an alias nor a mint is listed the same way.
+
+**Renames, deletions and restores (`record_rename.py`) are reversed by recording the
+reverse, never in the ledger alone**: the disk still shows the move, so a ledger-only
+revert would be re-recorded by the next detect. Each is printed `NOT REVERTED: <what>`
+with the exact commands that reverse it on the lines below, for the person to run: a
+rename, `git mv NEW OLD` then `record_rename.py <vault> NEW '=>' OLD` (which repoints
+the citing notes and rewrites their citation text back); a deletion, `git checkout
+<commit>^ -- OLD` (the deleting commit, or HEAD while it is uncommitted) then
+`record_rename.py <vault> --restore OLD`; a restore, `git rm OLD` then
+`record_rename.py <vault> --deleted OLD`. The citing notes' lines of the same operation
+(repointed or keep-marked) are named as reversed with it. Undoing a tag passes `--no-link`,
 so the pair is also recorded as a `no-link` dismissal in `relations_dismissed.jsonl`.
 
 The reverting write is itself recorded, as an ordinary confirmed removal rather than
 an autonomous one, because the person asked for it.
 """
 import _cli
-import json, os, re, subprocess, sys
+import json, os, re, shlex, subprocess, sys
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
@@ -48,6 +59,39 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def base(i):
     return os.path.splitext(os.path.basename(str(i)))[0]
+
+
+def _q(s):
+    return shlex.quote(str(s))
+
+
+def source_op(d, root):
+    """(what, commands) for a record_rename source line of a run, or None for any other line.
+
+    The new path's line of a rename returns ("", []): it is reversed with the old path's."""
+    i, st, note = str(d.get("id", "")), d.get("status"), str(d.get("note", ""))
+    if i.startswith("augment_wiki/"):
+        if "rewrote" in d or note.startswith("citation repointed: "):
+            return f"{i} (citation repointed by a rename; reversed with it)", []
+        if re.match(r"source .* (deleted|restored)[;:]", note):
+            return f"{i} ({note[:120]}; reversed with its source)", []
+        return None
+    rr = f"python3 {_q(os.path.join(HERE, 'record_rename.py'))} {_q(root)}"
+    if st == "renamed" and d.get("renamed_to"):
+        new = d["renamed_to"]
+        return (f"{i} renamed to {new}",
+                [f"git mv {_q(new)} {_q(i)}", f"{rr} {_q(new)} '=>' {_q(i)}"])
+    if note.startswith("renamed from "):
+        return "", []
+    if st == "deleted" and d.get("deleted"):
+        code = subprocess.run(["git", "log", "--diff-filter=D", "-1", "--format=%h", "--", i], cwd=root,
+                              capture_output=True, text=True)
+        commit = code.stdout.strip() if code.returncode == 0 and code.stdout.strip() else None
+        restore = f"git checkout {commit}^ -- {_q(i)}" if commit else f"git checkout HEAD -- {_q(i)}"
+        return f"{i} recorded deleted", [restore, f"{rr} --restore {_q(i)}"]
+    if note.startswith("restored ("):
+        return f"{i} restored", [f"git rm {_q(i)}", f"{rr} --deleted {_q(i)}"]
+    return None
 
 
 def main():
@@ -65,7 +109,7 @@ def main():
     root, run = pos[0], pos[1]
 
     hist = os.path.join(root, "augment_wiki/history.jsonl")
-    pairs, mints, others = [], [], []
+    pairs, mints, others, moves = [], [], [], []
     aliases = {}                       # rel -> [first line, last line] of this run
     for line in open(hist, encoding="utf-8"):
         if not line.strip():
@@ -75,6 +119,11 @@ def main():
             continue
         slug = base(d.get("id"))
         note = str(d.get("note", ""))
+        op = source_op(d, root)
+        if op is not None:
+            if op[0]:
+                moves.append(op)
+            continue
         if d.get("kind") == "mint" or note.startswith("MINT"):
             mints.append((d.get("id"), note))
             continue
@@ -94,8 +143,8 @@ def main():
             sys.exit(f"error: {only!r} is not an autonomous write of run {run!r}")
 
     if only:
-        aliases, others = {}, []
-    if not pairs and not mints and not aliases and not others:
+        aliases, others, moves = {}, [], []
+    if not pairs and not mints and not aliases and not others and not moves:
         sys.exit(f"nothing to undo: run {run!r} recorded no autonomous writes")
 
     for a, b in pairs:
@@ -106,6 +155,11 @@ def main():
         print("a minted note is superseded at VERIFY, never deleted here (CONTRACT §2)")
     for nid, note in others:
         print(f"NOT REVERTED: {nid} ({note[:120]})")
+    for what, cmds in moves:
+        print(f"NOT REVERTED: {what}" + ("; reverse it by recording the reverse, run from the vault:"
+                                         if cmds else ""))
+        for c in cmds:
+            print(f"  {c}")
 
     plans = []                          # (rel, path, prev, current)
     for rel, lines in aliases.items():
