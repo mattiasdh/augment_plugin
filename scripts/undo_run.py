@@ -24,8 +24,8 @@ This prints those for that decision rather than making it.
 
 An alias write is reverted by restoring the note's `aliases:` to the `prev` list its
 ledger line carries, through apply_aliases' own writer, with a ledger line of its own
-(`prev` = the list replaced, `run` = `undo-<run>`). Three things are not reverted and
-are printed as `NOT REVERTED: <what>`: an alias line with no `prev` (written with
+(`prev` = the list replaced, `aliases` = the restored list, `run` = `undo-<run>`). Three things are not reverted and
+are printed as `NOT REVERTED: <what>`: an alias line with no `prev` or no `aliases` (the list it wrote, which the run is compared against, never the prose) (written with
 `--record-only`, the earlier list unknown), aliases the person has changed since the
 run wrote them (never overwritten), and mints. Anything else autonomous that is neither
 a tag nor an alias nor a mint is listed the same way. Undoing a tag passes `--no-link`,
@@ -48,17 +48,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def base(i):
     return os.path.splitext(os.path.basename(str(i)))[0]
-
-
-def wrote(note, current):
-    """Whether `current` is the list an alias ledger line's note says it wrote."""
-    if note.startswith("Aliases removed"):
-        return current == []
-    if not note.startswith("Aliases set: "):
-        return False
-    rest = note[len("Aliases set: "):]
-    joined = ", ".join(current)
-    return bool(current) and (rest == joined or rest.startswith(joined + ". "))
 
 
 def main():
@@ -131,7 +120,10 @@ def main():
         except OSError:
             print(f"NOT REVERTED: aliases on {slug} (note not found)")
             continue
-        if not wrote(str(last.get("note", "")), cur):
+        if not isinstance(last.get("aliases"), list):
+            print(f"NOT REVERTED: aliases on {slug} (no written list recorded)")
+            continue
+        if cur != last["aliases"]:
             print(f"NOT REVERTED: aliases on {slug} changed since {run}")
             continue
         if cur == first["prev"]:
@@ -146,7 +138,7 @@ def main():
         what = f"Aliases set: {', '.join(prev)}" if prev else "Aliases removed"
         entry = ledger.wiki_entry(root, rel, f"{what}. Reverted at the person's request: written without "
                                   f"confirmation by {run}, undone with undo_run.py.",
-                                  run=f"undo-{run}", prev=cur)
+                                  run=f"undo-{run}", prev=cur, aliases=list(prev))
         try:
             text = apply_aliases.render_aliases(open(path, encoding="utf-8").read(), prev, stamp())
             ledger.append(root, [entry])

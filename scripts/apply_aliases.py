@@ -20,10 +20,10 @@ change reaches the ledger like any other write (`--auto --run <id>` for the
 nightly cycle's unattended backfill, so `undo_run.py` can lift a night back out).
 `--reason` is required for any write; without it the script refuses before touching
 anything. The ledger line is built and validated first and the note written only after
-the ledger accepts it; the line carries `prev`, the alias list before the write. If the
+the ledger accepts it; the line carries `prev`, the alias list before the write, and `aliases`, the list the write left on the note. If the
 note write then fails the error says the ledger already records it. `--record-only`
 writes the ledger line for an alias list a hand edit already put in place, note
-untouched (no `prev`, the earlier list being unknown), and refuses when the note's
+untouched (`aliases` but no `prev`, the earlier list being unknown), and refuses when the note's
 aliases are not as given.
 
     python3 apply_aliases.py <vault> <slug> "alias one" "alias two" --reason "..." [--auto --run <id>] [--record-only]
@@ -273,7 +273,9 @@ def main():
     for slug, path, aliases, prev in plan:
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         what = f"Aliases set: {', '.join(aliases)}" if aliases else "Aliases removed"
-        extra = {"prev": prev} if prev is not None else {}
+        extra = {"aliases": list(aliases)}      # the list the note carries after this write
+        if prev is not None:
+            extra["prev"] = prev
         entries.append(ledger.wiki_entry(root, rel, f"{what}. {a.reason}", auto=a.auto, run=a.run, **extra))
     try:
         ledger.append(root, entries)

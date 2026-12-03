@@ -43,7 +43,7 @@
       }
     },
     "wiki": {
-      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind.",
+      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind. `aliases` (alias writes only) is the list the write left on the note, and `prev` the list it replaced; undo compares `aliases` with the note, never the note prose.",
       "open": false,
       "required": {
         "id": "text",
@@ -65,6 +65,7 @@
         "unincorporated": "count",
         "corrects": "string",
         "prev": "string[]",
+        "aliases": "string[]",
         "retired": "true"
       },
       "enums": {

@@ -321,14 +321,14 @@ def _note_facts(path):
 
 
 # Keys a write states for itself, never carried from the note's previous line.
-_PER_WRITE = ("note", "auto", "run", "prev")
+_PER_WRITE = ("note", "auto", "run", "prev", "aliases")
 
 
 def wiki_entry(vault, rel, note, auto=False, run=None, **overrides):
     """A wiki-note line built from the note's current entry (see `current_entry`).
 
     Carries the note's state (every key the profile knows for a wiki entry) and
-    drops what belonged to the previous write (`note`, `auto`, `run`, `prev`) and
+    drops what belonged to the previous write (`note`, `auto`, `run`, `prev`, `aliases`) and
     what the index only projects (`used`). A note with no entry anywhere in the
     ledger is read from its own frontmatter. The title falls back to the note's
     H1, never to "". `overrides` are applied last; an override of None removes the key.

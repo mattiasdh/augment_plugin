@@ -51,7 +51,7 @@ def test_undo_reverts_alias(vault, monkeypatch, capsys):
     assert 'aliases: ["Alpha"]' in text and "Beta" not in text
     last = history(vault)[-1]
     assert len(history(vault)) == before + 1
-    assert last["run"] == f"undo-{RUN}" and last["prev"] == ["Alpha", "Beta"] and not last.get("auto")
+    assert last["run"] == f"undo-{RUN}" and last["prev"] == ["Alpha", "Beta"] and last["aliases"] == ["Alpha"] and not last.get("auto")
     assert RUN in last["note"]
 
 
@@ -61,6 +61,27 @@ def test_undo_alias_changed_since_is_not_overwritten(vault, monkeypatch, capsys)
     assert call(undo_run, monkeypatch, vault, RUN) == 0
     assert f"NOT REVERTED: aliases on sample-concept changed since {RUN}" in capsys.readouterr().out
     assert 'aliases: ["Gamma"]' in (vault / NOTE_ID).read_text(encoding="utf-8")
+
+
+def test_undo_comma_alias_split_by_person_is_not_overwritten(vault, monkeypatch, capsys):
+    (vault / SOURCE_ID).write_text("# Sample source\n\nSmith, John and Smith and John.\n", encoding="utf-8")
+    alias(monkeypatch, vault, "Smith, John")
+    assert history(vault)[-1]["aliases"] == ["Smith, John"]
+    alias(monkeypatch, vault, "Smith", "John", extra=())
+    assert call(undo_run, monkeypatch, vault, RUN) == 0
+    assert f"NOT REVERTED: aliases on sample-concept changed since {RUN}" in capsys.readouterr().out
+    assert 'aliases: ["Smith", "John"]' in (vault / NOTE_ID).read_text(encoding="utf-8")
+
+
+def test_undo_alias_line_without_aliases_field(vault, monkeypatch, capsys):
+    alias(monkeypatch, vault, "Alpha")
+    p = vault / "augment_wiki" / "history.jsonl"
+    rows = history(vault)
+    del rows[-1]["aliases"]
+    p.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert call(undo_run, monkeypatch, vault, RUN) == 0
+    assert "NOT REVERTED: aliases on sample-concept (no written list recorded)" in capsys.readouterr().out
+    assert 'aliases: ["Alpha"]' in (vault / NOTE_ID).read_text(encoding="utf-8")
 
 
 def test_undo_alias_without_prev_is_reported(vault, monkeypatch, capsys):
