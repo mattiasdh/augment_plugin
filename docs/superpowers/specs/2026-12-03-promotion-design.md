@@ -122,7 +122,7 @@ One `augment <path> @ <hash>` per augment item drawn from, separated by `; `. Th
 - project decision: the normalised decision line;
 - memory card: `title`, `summary` and body (frontmatter counters such as `seen` excluded).
 
-**Moves.** A memory card moves folder when its type changes and a wiki note can be renamed (`record_rename.py`). When `promote_plan.py` does not find the recorded item path, it follows the ledger's rename lines (wiki) or finds the card by slug in any type folder (memory), writes a record line with the new path, and the next promotion updates `origin`. An item it cannot find is reported, never guessed.
+**Moves.** A memory card moves folder when its type changes and a wiki note can be renamed (`record_rename.py`). When `promote_plan.py` does not find the recorded item path, it follows, in order, a recorded promotion `moved` line, the ledger's `renamed_to` chain (sources only: wiki notes have no rename lines, found while building), and for a wiki note the rename git shows between the record's `vault_commit` and HEAD; a memory card is found by slug in any type folder, writes a record line with the new path, and the next promotion updates `origin`. An item it cannot find is reported, never guessed.
 
 **One writer.** `promote_record.py` is the only command that writes promotion lines (`queue`, `hold`, `decline`, `propose`, `merged`, `closed`, `link`, `move`); `promote_status.py` and the skill call it.
 
