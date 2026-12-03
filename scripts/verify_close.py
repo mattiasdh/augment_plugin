@@ -2,7 +2,7 @@
 """Close a weekly sweep: regenerate, check, archive, mark the run, commit and push.
 
     python3 verify_close.py <vault> --summary TEXT [--branch main] [--trailer TEXT ...]
-            [--accept-defect TEXT ...] [--no-push]
+            [--accept-defect TEXT ...] [--no-push | --no-commit]
 
 The steps run in this order, and a sweep that stops early leaves a valid working tree and
 no marker, never half a close:
@@ -29,10 +29,13 @@ no marker, never half a close:
     verify-queue header generator, which reads the latest marker.
  6. Commit `VERIFY YYYY-MM-DD: <summary>`, a blank line, then the trailer lines. The close
     refuses to start when the index already holds staged paths. It stages every change under
-    `augment_wiki/` (tracked or new); under `notes/` only a tracked note whose change is
-    frontmatter alone (same `hash_source` content hash as in HEAD), while a note with its body
-    edited is printed `left for you: <path> (body edited)` and never staged; a new note, and
-    anything outside those two trees (`.obsidian/`, say), is never staged. The staged paths are
+    `augment_wiki/`, under `augment_memory/` (cards written, offers removed) and under the
+    skills root `config.yaml` declares (reference edits, CHANGELOG lines, packages), tracked,
+    new or deleted; a new note under `notes/_inbox/` whose frontmatter carries `assisted_by:`
+    (a capture the sweep made through write); elsewhere under `notes/` only a tracked note whose
+    change is frontmatter alone (same `hash_source` content hash as in HEAD), while a note with
+    its body edited is printed `left for you: <path> (body edited)` and never staged; any other
+    new note, and anything outside those trees (`.obsidian/`, say), is never staged. The staged paths are
     printed and exactly that set is committed. It refuses when `augment_wiki/.ledger.lock` or
     any other `*.lock` would be part of it.
  7. Push `HEAD` to `origin <branch>` (default `main`, the vault's rule; a session pinned to
@@ -42,6 +45,11 @@ no marker, never half a close:
     with `git merge --abort` as the way back. After a pushed close the working tree equals the
     pushed HEAD; what a merge brought in (pending files, say) is folded by the next compaction.
     `--no-push` stops after the commit.
+
+`--no-commit` runs every step up to and including the marker and the compaction after it,
+then prints `would stage: <path>` for each path step 6 would commit (and the notes left for
+the person) and commits nothing: the Tier 2 close, where Obsidian Git is the only thing that
+commits (`obsidian-git:commit-and-sync` follows). The freshness step treats it as `--no-push`.
 
 `--trailer TEXT` is repeatable: each one becomes a line of the commit's trailer block, in
 order (`--trailer "Co-Authored-By: ..." --trailer "Claude-Session: ..."`). A literal `\\n`
@@ -61,7 +69,8 @@ ATTEMPTS = 4
 VIEWS = ("gen_sources.py", "gen_timeline.py", "gen_themes.py", "gen_hubs.py",
          "gen_verify_queue.py", "gen_search.py")
 QUEUE_REL = "augment_wiki/verify-queue.md"
-WIKI_DIR, NOTES_DIR = "augment_wiki/", "notes/"      # the only two trees a close may stage from
+WIKI_DIR, NOTES_DIR = "augment_wiki/", "notes/"
+MEMORY_DIR, INBOX_DIR = "augment_memory/", "notes/_inbox/"
 
 
 def say(text=""):
@@ -222,17 +231,50 @@ def frontmatter_only(vault, path):
     return old is not None and content_hash_bytes(new) == content_hash_bytes(old)
 
 
+def owned_dirs(vault):
+    """The trees whose every change is the plugin's: the wiki, the memory, the skills root."""
+    from _gen_util import skills_root
+    try:
+        root = skills_root(vault)
+    except Exception:                       # an unreadable config declares no skills root
+        root = ""
+    return [WIKI_DIR, MEMORY_DIR] + ([root + "/"] if root else [])
+
+
+def assisted_capture(vault, path):
+    """True when the file's frontmatter block carries `assisted_by:` (a capture Claude made)."""
+    try:
+        with open(os.path.join(vault, path), encoding="utf-8-sig") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        return False
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return False
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return False
+        if line.startswith("assisted_by:"):
+            return True
+    return False
+
+
 def plan(vault):
     """(paths to stage, notes left for the person).
 
-    Everything under augment_wiki/ (tracked or new). Under notes/, a tracked note only when
-    its change is frontmatter alone, which is what the plugin's own state writes are; a note with
-    its body edited is left for the person, and a new note under notes/ is never staged.
-    Nothing outside those two trees is touched."""
+    Everything under augment_wiki/, augment_memory/ and the declared skills root (tracked,
+    new or deleted). A new note under notes/_inbox/ carrying `assisted_by:`. Elsewhere under
+    notes/, a tracked note only when its change is frontmatter alone, which is what the
+    plugin's own state writes are; a note with its body edited is left for the person, and any
+    other new note is never staged. Nothing outside those trees is touched."""
     stage, left = [], []
+    owned = owned_dirs(vault)
     for status, path in changed_paths(vault):
-        if path.startswith(WIKI_DIR):
+        if path.startswith(tuple(owned)):
             stage.append(path)
+        elif status == "??" and path.startswith(INBOX_DIR):
+            if assisted_capture(vault, path):
+                stage.append(path)
         elif path.startswith(NOTES_DIR) and status != "??":
             if frontmatter_only(vault, path):
                 stage.append(path)
@@ -328,6 +370,7 @@ def main(argv=None):
     ap.add_argument("--trailer", action="append", default=[])
     ap.add_argument("--accept-defect", action="append", default=[], dest="accept")
     ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--no-commit", action="store_true")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -356,7 +399,7 @@ def main(argv=None):
             say("  " + p)
         return 1
 
-    if not freshness(vault, args.branch, args.no_push):
+    if not freshness(vault, args.branch, args.no_push or args.no_commit):
         return 1
 
     stops = regenerate(vault)
@@ -419,6 +462,15 @@ def main(argv=None):
         say("verify_close: the verify-queue header failed to regenerate after the marker:\n" + tail(r))
         return 1
 
+    if args.no_commit:
+        stage, left = plan(vault)
+        for p in left:
+            say(f"left for you: {p} (body edited)")
+        for p in stage:
+            say(f"would stage: {p}")
+        say(f"--no-commit: {len(stage)} path(s) ready, nothing committed. Commit them with "
+            "obsidian-git:commit-and-sync (Tier 2) or git.")
+        return 0
     if commit(vault, args.summary, trailer_lines(args.trailer), today.isoformat()):
         return 1
     if args.no_push:

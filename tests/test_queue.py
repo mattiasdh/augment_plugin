@@ -376,3 +376,42 @@ def test_resolve_last_item_keeps_blank_line_under_previous_item(tmp_vault):
     write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | a | b\n- Q-1203-2 | c | d\n\nSome intro paragraph.\n")
     q(tmp_vault, "resolve", "Q-1203-2", "--note", "done")
     assert f"- Q-1203-1 | a | b\n\nSome intro paragraph.\n" in read_queue(tmp_vault)
+
+
+# ---- task 11 fix round: the run log and observations have commands ----
+
+def test_log_writes_the_run_log_entry_keeping_only_the_latest(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | open | ask\n\n## System observations\n\nIntro.\n\n"
+                "## Previous run (log)\n\n**2026-12-01, DREAM, run `dream-run-2026-12-01`.** Older run.\n")
+    q(tmp_vault, "log", "--text", "DREAM, run `dream-run-x`. Newest run.", "--date", TODAY.isoformat())
+    log = read_queue(tmp_vault).split("## Previous run (log)", 1)[1]
+    assert f"**{TODAY.isoformat()}.** DREAM, run `dream-run-x`. Newest run." in log
+    assert "Older run" not in log and "Older run" in read_archive(tmp_vault)
+    assert "- Q-1203-1 | open | ask" in read_queue(tmp_vault)
+
+
+def test_log_creates_the_section_and_keeps_a_dated_text_as_given(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | open | ask\n")
+    q(tmp_vault, "log", "--text", "**2026-12-03, DREAM.** Ran.")
+    text = read_queue(tmp_vault)
+    assert text.rstrip().endswith("## Previous run (log)\n\n**2026-12-03, DREAM.** Ran.")
+
+
+def test_resolve_observation_moves_one_match_to_the_archive(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | open | ask\n\n## System observations\n\nIntro.\n"
+                "- **Invented script fails.** Noticed 2026-12-01 (x.py:3). Proposed fix: y.\n"
+                "- **Invented friction.** Noticed 2026-12-02 (z). Proposed fix: w.\n")
+    q(tmp_vault, "resolve", "--observation", "script fails", "--note", "fixed in 1.2")
+    text = read_queue(tmp_vault)
+    assert "script fails" not in text and "Invented friction" in text
+    assert f"- **Invented script fails.** Noticed 2026-12-01 (x.py:3). Proposed fix: y. **Resolved {TODAY.isoformat()}:** fixed in 1.2" \
+        in read_archive(tmp_vault)
+    before = read_queue(tmp_vault)
+    assert q(tmp_vault, "resolve", "--observation", "nothing like this", "--note", "n", check=False).returncode == 1
+    assert read_queue(tmp_vault) == before
+    assert q(tmp_vault, "resolve", "--observation", "Invented", "--note", "n", check=False).returncode == 0
+    write_queue(tmp_vault, f"{MARK}\n\n## System observations\n\n- **Twin a.** x\n- **Twin b.** x\n")
+    r = q(tmp_vault, "resolve", "--observation", "Twin", "--note", "n", check=False)
+    assert r.returncode == 1 and "2" in r.stderr
+    assert "Twin a" in read_queue(tmp_vault) and "Twin b" in read_queue(tmp_vault)
+    assert q(tmp_vault, "resolve", "--note", "n", check=False).returncode == 2

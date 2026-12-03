@@ -553,3 +553,106 @@ def test_close_never_stages_outside_wiki_and_notes(closable):
     changed = git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
     assert ".obsidian/workspace.json" not in changed and "augment_wiki/history.jsonl" in changed
     assert git(closable, "status", "--porcelain").strip() == "M .obsidian/workspace.json"
+
+
+# ---- task 11 fix round: --no-commit and the close's scope ----
+
+def test_close_no_commit_marks_and_lists_but_commits_nothing(closable):
+    head = git(closable, "rev-parse", "HEAD").strip()
+    r = close(closable, "--no-commit")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(markers(closable)) == 1                                  # the marker and compaction ran
+    assert "would stage: augment_wiki/history.jsonl" in r.stdout
+    assert git(closable, "rev-parse", "HEAD").strip() == head
+    assert git(closable, "diff", "--cached", "--name-only").strip() == ""
+    assert remote_head(remote_of(closable)) == head
+
+
+def test_close_stages_memory_skills_root_and_assisted_inbox_captures(closable):
+    cfg = closable / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + "skills:\n  root: augment_skills\n", encoding="utf-8")
+    offer = closable / "augment_memory" / "offers" / "o-1.md"
+    offer.parent.mkdir(parents=True)
+    offer.write_text("---\nkind: content\n---\nAn invented offer.\n", encoding="utf-8")
+    ref = closable / "augment_skills" / "demo" / "references" / "rules.md"
+    ref.parent.mkdir(parents=True)
+    ref.write_text("# Rules\n\n- one\n", encoding="utf-8")
+    commit(closable, "memory offer and a skill")
+    git(closable, "push", "-q", "origin", "HEAD:main")
+    assert close(closable).returncode == 0                              # settle the regeneration first
+
+    offer.unlink()                                                      # the sweep removes the offer
+    card = closable / "augment_memory" / "card" / "c-1.md"
+    card.parent.mkdir(parents=True)
+    card.write_text("---\ntitle: invented\n---\nA lesson.\n", encoding="utf-8")
+    ref.write_text("# Rules\n\n- one\n- two\n", encoding="utf-8")
+    (closable / "augment_skills" / "demo" / "CHANGELOG.md").write_text("- 2026-12-03 two\n", encoding="utf-8")
+    inbox = closable / "notes" / "_inbox"
+    inbox.mkdir(exist_ok=True)
+    (inbox / "captured.md").write_text("---\nassisted_by: claude\naugment: \"#to-process\"\n---\n# Captured\n\nInvented.\n",
+                                       encoding="utf-8")
+    (inbox / "mine.md").write_text("# Mine\n\nInvented.\n", encoding="utf-8")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    changed = git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
+    for p in ("augment_memory/offers/o-1.md", "augment_memory/card/c-1.md",
+              "augment_skills/demo/references/rules.md", "augment_skills/demo/CHANGELOG.md",
+              "notes/_inbox/captured.md", "augment_wiki/history.jsonl"):
+        assert p in changed, p
+    assert "notes/_inbox/mine.md" not in changed
+    assert git(closable, "status", "--porcelain").strip() == "?? notes/_inbox/mine.md"
+
+
+# ---- task 11 fix round: run_marker --next-id and --id ----
+
+def test_run_marker_next_id_prints_and_writes_nothing(tmp_vault):
+    import datetime
+    today = datetime.date.today().isoformat()
+    before = (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    r = run("run_marker.py", tmp_vault, "dream", "--next-id", check=True)
+    assert r.stdout.strip() == f"dream-run-{today}"
+    assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+    run("run_marker.py", tmp_vault, "dream", check=True)
+    assert run("run_marker.py", tmp_vault, "dream", "--next-id", check=True).stdout.strip() == f"dream-run-{today}b"
+
+
+def test_run_marker_id_writes_exactly_that_id_and_refuses_a_taken_one(tmp_vault):
+    r = run("run_marker.py", tmp_vault, "dream", "--id", "dream-run-2026-12-02", "--ran", "2026-12-03 04:10",
+            "--phases", '{"detect": "ok"}')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip() == "dream-run-2026-12-02"
+    e = markers(tmp_vault, "dream_run")[-1]
+    assert e["id"] == "dream-run-2026-12-02" and e["ran"] == "2026-12-03 04:10" and e["phases"] == {"detect": "ok"}
+    before = (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    r = run("run_marker.py", tmp_vault, "dream", "--id", "dream-run-2026-12-02")
+    assert r.returncode == 1 and "already" in r.stderr
+    r = run("run_marker.py", tmp_vault, "dream", "--id", "verify-run-2026-12-02")
+    assert r.returncode in (1, 2) and "dream" in r.stderr
+    assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+# ---- task 11 fix round: note_record re-stamps from the current entry ----
+
+def test_note_record_restamp_keeps_produced_and_the_rest(tmp_vault):
+    r = run("note_record.py", tmp_vault, "source", "--id", SOURCE_ID, "--hash", "feedf00d",
+            "--processed", "2026-12-03", "--auto", "--run", "dream-run-2026-12-03")
+    assert r.returncode == 0, r.stdout + r.stderr
+    e = ledger_lines(tmp_vault)[-1]
+    assert e["id"] == SOURCE_ID and e["hash"] == "feedf00d" and e["processed"] == "2026-12-03"
+    assert e["produced"] == [NOTE_ID] and e["kind"] == "note" and e["status"] == "processed"
+    assert e["auto"] is True and e["run"] == "dream-run-2026-12-03"
+
+
+def test_note_record_add_produced_appends_without_duplicates(tmp_vault):
+    new = "augment_wiki/concept/minted-concept.md"
+    run("note_record.py", tmp_vault, "source", "--id", SOURCE_ID, "--add-produced", new, NOTE_ID, check=True)
+    assert ledger_lines(tmp_vault)[-1]["produced"] == [NOTE_ID, new]
+    run("note_record.py", tmp_vault, "source", "--id", SOURCE_ID, "--add-produced", new, check=True)
+    assert ledger_lines(tmp_vault)[-1]["produced"] == [NOTE_ID, new]
+
+
+def test_note_record_new_source_still_needs_kind_hash_status(tmp_vault):
+    before = (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes()
+    r = run("note_record.py", tmp_vault, "source", "--id", "notes/10-19 Practice/unknown.md", "--hash", "deadbeef")
+    assert r.returncode in (1, 2) and "--kind" in r.stderr
+    assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before

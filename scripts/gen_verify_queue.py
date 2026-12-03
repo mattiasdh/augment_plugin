@@ -4,10 +4,10 @@
 The queue is a CURRENT-STATE dashboard, not an append log. Everything above the
 `## Queued for confirmation` marker (State, Health, Undeclared census) is
 regenerated from index.jsonl on every run, so those numbers are never stale.
-Everything from the marker down is CURATED: the live judgement items DREAM
-reconciles each run (dropping what VERIFY resolved), plus the previous run's
-log. That curated tail is preserved as it stands, with three exceptions, all owned by
-`queue.py`: an entry whose id is already in `verify-queue.archive.md` is not carried
+Everything from the marker down is CURATED: the live judgement items, edited only by
+`verify_queue.py` (resolved items move to `verify-queue.archive.md`), plus the previous
+run's log. That curated tail is preserved as it stands, with three exceptions, all owned by
+`verify_queue.py`: an entry whose id is already in `verify-queue.archive.md` is not carried
 (nothing archived is resurrected), every run-log entry but the latest moves to the
 archive, and the pending files in `augment_wiki/observations.pending/` (written by
 `observe.py`) are merged into `## System observations` and deleted. Run from the vault root.

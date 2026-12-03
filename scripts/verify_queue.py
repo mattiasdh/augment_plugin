@@ -11,6 +11,8 @@ and held items, the System observations that are not struck, and the latest run 
     python3 verify_queue.py <vault> add --type Q|CV|MB|RM|SL --text TEXT --ask ACTION [--date YYYY-MM-DD]
     python3 verify_queue.py <vault> hold ID --note NOTE
     python3 verify_queue.py <vault> resolve ID --note NOTE
+    python3 verify_queue.py <vault> resolve --observation TEXT --note NOTE
+    python3 verify_queue.py <vault> log --text TEXT [--date YYYY-MM-DD]
     python3 verify_queue.py <vault> list
     python3 verify_queue.py <vault> archive [--all-resolved]
 
@@ -25,6 +27,13 @@ relation proposal no longer holds the outstanding-batch gate open, and a legacy 
 latest stamped note opens with `hold` or `held` counts the same). `resolve` removes the
 item from the live tail and appends it, with `**Resolved YYYY-MM-DD:** <note>`, to the
 archive. `list` prints the live items, one first line per item, struck items excluded.
+
+A System observation carries no id, so `resolve --observation TEXT` names it by a substring
+of its text: exactly one open observation must contain it (none, or two or more, is refused
+and nothing moves), and it goes to the archive with its `**Resolved YYYY-MM-DD:** <note>`
+line like any item. `log --text TEXT` writes this run's entry under `## Previous run (log)`
+(created when absent): TEXT as given when it opens with `**YYYY-MM-DD`, otherwise after a
+`**YYYY-MM-DD.**` stamp; every older entry moves to the archive, as the generator does.
 
 `archive` moves out of the live tail every struck item that carries an id (`- ~~Q-...~~
 **Resolved ...**`) and every run-log entry but the latest. `archive --all-resolved` also
@@ -52,7 +61,7 @@ MARK = "## Queued for confirmation"
 OBS = "## System observations"
 RUNLOG = "## Previous run (log)"
 OBS_INTRO = ("Self-improvement items the cycle noticed that are not critical findings (DREAM). "
-             "A standing list; a declined item is struck so it is not re-proposed each sweep.")
+             "A standing list; a decided item moves to the archive (`verify_queue.py resolve --observation`), so it is not re-proposed.")
 ARCHIVE_HEAD = ("# Verify queue archive\n\n"
                 "Resolved items moved out of `verify-queue.md` by `verify_queue.py`, append-only, newest last. "
                 "Nothing here is outstanding.\n\n")
@@ -447,6 +456,40 @@ def resolve_item(vault, item_id, note, day=None):
     return nb.first
 
 
+def resolve_observation(vault, needle, note, day=None):
+    """Move the one open System observation containing `needle` to the archive. Returns its first line."""
+    note = _clean(note, "--note")
+    needle = _clean(needle, "--observation")
+    q = Queue.read(vault)
+    sec = next((s for s in q.sections if s.name == OBS), None)
+    hits = [b for b in (sec.blocks() if sec else []) if b.kind == "entry" and not b.struck
+            and needle in "\n".join(b.lines)]
+    if len(hits) != 1:
+        raise QueueError(f"{len(hits)} open System observations contain {needle!r}; name exactly one")
+    block = hits[0]
+    nb = Block("entry", list(block.lines))
+    _append_to_entry(nb, f"**Resolved {_today(day).isoformat()}:** {note}")
+    append_archive(vault, [nb.lines])
+    _replace_block(sec, block, [])
+    q.write(vault)
+    return nb.first
+
+
+def write_log(vault, text, day=None):
+    """Write this run's entry under `## Previous run (log)`; older entries move to the archive."""
+    text = _clean(text, "--text")
+    entry = text if _RUN_START.match(text) else f"**{_today(day).isoformat()}.** {text}"
+    q = Queue.read(vault)
+    q.queued()
+    sec = q.section(RUNLOG)
+    pre, entries = split_run_log(sec.lines)
+    if entries:
+        append_archive(vault, entries)
+    sec.lines = _log_lines(pre, [entry])
+    q.write(vault)
+    return entry
+
+
 def live_items(vault):
     """The first lines of the live items (open and held; struck and archived excluded)."""
     q = Queue.read(vault)
@@ -564,9 +607,14 @@ def main(argv=None):
     a.add_argument("--date")
     for name in ("hold", "resolve"):
         h = sub.add_parser(name)
-        h.add_argument("id")
+        h.add_argument("id", nargs="?" if name == "resolve" else None)
         h.add_argument("--note", required=True)
         h.add_argument("--date")
+        if name == "resolve":
+            h.add_argument("--observation")
+    lg = sub.add_parser("log")
+    lg.add_argument("--text", required=True)
+    lg.add_argument("--date")
     sub.add_parser("list")
     r = sub.add_parser("archive")
     r.add_argument("--all-resolved", action="store_true")
@@ -575,14 +623,21 @@ def main(argv=None):
         day = datetime.date.fromisoformat(args.date) if getattr(args, "date", None) else None
     except ValueError:
         ap.error("--date must be YYYY-MM-DD")
+    if args.cmd == "resolve" and (args.id is None) == (args.observation is None):
+        ap.error("resolve takes an ID or --observation TEXT, one of them")
     try:
         if args.cmd == "add":
             print(add_item(args.vault, args.type_, args.text, args.ask, day))
         elif args.cmd == "hold":
             print(hold_item(args.vault, args.id, args.note, day))
+        elif args.cmd == "resolve" and args.observation is not None:
+            first = resolve_observation(args.vault, args.observation, args.note, day)
+            print(f"observation resolved, moved to {ARCHIVE_REL}: {first}")
         elif args.cmd == "resolve":
             resolve_item(args.vault, args.id, args.note, day)
             print(f"{args.id} resolved, moved to {ARCHIVE_REL}")
+        elif args.cmd == "log":
+            print(write_log(args.vault, args.text, day))
         elif args.cmd == "list":
             for line in live_items(args.vault):
                 print(line)

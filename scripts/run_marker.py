@@ -6,13 +6,18 @@ A run marker closes a cycle's work in `augment_wiki/history.jsonl`: id `<op>-run
 the date or `YYYY-MM-DD HH:MM` it ran. Never a `date` key; `ledger.py` refuses it. Anything
 else the run reports goes in `--field` pairs or `--phases`; the shape around the core stays open.
 
-    python3 run_marker.py <vault> <op> [--ran DATE] [--field k=v ...] [--phases JSON]
+    python3 run_marker.py <vault> <op> [--ran DATE] [--id ID] [--field k=v ...] [--phases JSON]
+    python3 run_marker.py <vault> <op> --next-id
 
     <op>       process, dream, mint, verify, digest, ... (lowercase letters)
     --ran      `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`; default the current local time
     --field    one extra key. The value is read as JSON when it parses (3, true, ["a"]),
                otherwise kept as the string. Repeatable.
     --phases   a JSON object of per-phase results, stored as the `phases` key
+    --next-id  print the id the next marker for <op> today would get, and write nothing
+    --id       write the marker with exactly this id (`<op>-run-...`), refused when the
+               ledger already holds it; how a cycle closes under the run id it fixed with
+               --next-id at its start and stamped on every write since, even past midnight
 
 Prints the new marker's id. Run `compact_index.py` afterwards: markers are skipped by the
 index, but the compaction folds in anything else the session appended.
@@ -53,10 +58,13 @@ def main(argv=None):
         print("usage: run_marker.py <vault> <op> [--ran DATE] [--field k=v ...] [--phases JSON]", file=sys.stderr)
         return 2
     vault, op, rest = args[0], args[1], args[2:]
-    ran, fields, phases = None, [], None
+    ran, fields, phases, fixed, next_id = None, [], None, None, False
     while rest:
         a = rest.pop(0)
-        if a in ("--ran", "--field", "--phases") and not rest:
+        if a == "--next-id":
+            next_id = True
+            continue
+        if a in ("--ran", "--field", "--phases", "--id") and not rest:
             print(f"run_marker.py: {a} needs a value", file=sys.stderr)
             return 2
         if a == "--ran":
@@ -65,11 +73,23 @@ def main(argv=None):
             fields.append(rest.pop(0))
         elif a == "--phases":
             phases = rest.pop(0)
+        elif a == "--id":
+            fixed = rest.pop(0)
         else:
             print(f"run_marker.py: unknown option {a!r}. Try --help.", file=sys.stderr)
             return 2
     if not re.fullmatch(r"[a-z]+", op):
         print(f"run_marker.py: <op> must be lowercase letters, got {op!r}", file=sys.stderr)
+        return 2
+    if next_id:
+        if fixed or fields or phases is not None:
+            print("run_marker.py: --next-id writes nothing and takes no other option but --ran", file=sys.stderr)
+            return 2
+        day = (ran or datetime.date.today().isoformat())[:10]
+        print(ledger.run_marker(vault, op, day)["id"])
+        return 0
+    if fixed is not None and not re.fullmatch(rf"{op}-run-\d{{4}}-\d{{2}}-\d{{2}}[a-z0-9-]*", fixed):
+        print(f"run_marker.py: --id must be {op}-run-<date>[suffix], got {fixed!r}", file=sys.stderr)
         return 2
     extra = parse_pairs(fields)
     if phases is not None:
@@ -84,6 +104,11 @@ def main(argv=None):
         return 1
     try:
         entry = ledger.run_marker(vault, op, ran, **extra)
+        if fixed is not None:
+            if fixed in ledger._ledger_ids(vault):
+                print(f"run_marker.py: {fixed} is already in the ledger; nothing written", file=sys.stderr)
+                return 1
+            entry["id"] = fixed
         ledger.append(vault, [entry])
     except ValueError as e:                       # a --field that sets an id, kind or ran
         print(f"run_marker.py: {e}", file=sys.stderr)

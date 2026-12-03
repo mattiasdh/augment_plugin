@@ -7,8 +7,8 @@ is written (`ledger.append`, all or nothing). Run `compact_index.py` afterwards 
 into the index.
 
     python3 note_record.py <vault> source --id PATH --kind K --hash H --status S [--processed DATE]
-            [--produced WIKI_PATH ...] [--note TEXT] [--renamed-to PATH] [--auto] [--run RUN_ID]
-            [--set key=value ...] [--dry-run]
+            [--produced WIKI_PATH ...] [--add-produced WIKI_PATH ...] [--note TEXT]
+            [--renamed-to PATH] [--auto] [--run RUN_ID] [--set key=value ...] [--dry-run]
     python3 note_record.py <vault> wiki --rel WIKI_PATH --note TEXT [--auto] [--run RUN_ID]
             [--set key=value ...] [--dry-run]
 
@@ -16,6 +16,14 @@ into the index.
 session|note|reference|correction, `--hash` 8 hex, `--status` processed|excluded|renamed|deleted,
 `--processed` the date, `--produced` the wiki notes it produced (several paths after one flag).
 `--processed` may be left out where the profile does not want it (status `excluded`).
+
+A source the ledger already holds starts from its current entry (`ledger.current_entry`:
+index, history, then pending), and only the flags given change it; the previous write's
+`note`, `auto` and `run` are dropped. So a re-stamp after a rebuild is
+`source --id PATH --hash H --processed DATE [--auto --run ID]`, and its `produced` list is
+kept. `--add-produced` appends wiki paths to that list, skipping any already there (a mint
+giving a source a new citing note); `--produced` replaces the list. A source with no entry
+needs `--kind`, `--hash` and `--status`.
 
 `wiki` mirrors `ledger.wiki_entry`: the entry is the note's current ledger state (title,
 status, compiled_from, flags, ...) with this write's `--note`, `--auto` and `--run` stamped on.
@@ -62,11 +70,12 @@ def build_parser():
     sub = ap.add_subparsers(dest="kind", required=True)
     s = sub.add_parser("source")
     s.add_argument("--id", required=True)
-    s.add_argument("--kind", required=True, dest="source_kind")
-    s.add_argument("--hash", required=True)
-    s.add_argument("--status", required=True)
+    s.add_argument("--kind", dest="source_kind")
+    s.add_argument("--hash")
+    s.add_argument("--status")
     s.add_argument("--processed")
-    s.add_argument("--produced", nargs="*", default=[])
+    s.add_argument("--produced", nargs="*")
+    s.add_argument("--add-produced", nargs="+", action="extend", default=[], dest="add_produced")
     s.add_argument("--note")
     s.add_argument("--renamed-to", dest="renamed_to")
     w = sub.add_parser("wiki")
@@ -83,6 +92,18 @@ def build_parser():
 def build(args):
     extra = parse_sets(args.set)
     if args.kind == "source":
+        cur = ledger.current_entry(args.vault, args.id)
+        if cur is not None:
+            return restamp(cur, args, extra)
+        missing = [f for f, v in (("--kind", args.source_kind), ("--hash", args.hash), ("--status", args.status)) if not v]
+        if missing:
+            print(f"note_record.py: {args.id} has no ledger entry yet, so {', '.join(missing)} must be given",
+                  file=sys.stderr)
+            sys.exit(2)
+        args.produced = list(args.produced or [])
+        for p in args.add_produced:
+            if p not in args.produced:
+                args.produced.append(p)
         e = ledger.source_entry(args.id, args.source_kind, args.hash, args.status, args.processed or "",
                                 args.produced, note=args.note, renamed_to=args.renamed_to)
         if not args.processed:
@@ -100,6 +121,36 @@ def build(args):
                 e[k] = v
         return e
     return ledger.wiki_entry(args.vault, args.rel, args.note, auto=args.auto, run=args.run, **extra)
+
+
+PER_WRITE = ("note", "auto", "run")
+
+
+def restamp(cur, args, extra):
+    """The source's current entry with the given flags applied; the last write's note, auto, run dropped."""
+    e = {k: v for k, v in cur.items() if k not in PER_WRITE and k != "used"}
+    for key, value in (("kind", args.source_kind), ("hash", args.hash), ("status", args.status),
+                       ("processed", args.processed), ("renamed_to", args.renamed_to), ("note", args.note)):
+        if value:
+            e[key] = value
+    if args.produced is not None:
+        e["produced"] = list(args.produced)
+    if args.add_produced:
+        produced = list(e.get("produced") or [])
+        for p in args.add_produced:
+            if p not in produced:
+                produced.append(p)
+        e["produced"] = produced
+    if args.auto:
+        e["auto"] = True
+    if args.run:
+        e["run"] = args.run
+    for k, v in extra.items():
+        if v is None:
+            e.pop(k, None)
+        else:
+            e[k] = v
+    return e
 
 
 def main(argv=None):
