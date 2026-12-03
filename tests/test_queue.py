@@ -316,10 +316,10 @@ def test_exceptional_deletion_is_queued(tmp_repo_vault):
     src.unlink()
     commit(v, "delete the only source")
     r = run("record_rename.py", v, "--from-detect", "--auto", "--run", "dream-run-invented", "--no-post", check=False)
-    assert "EXCEPTIONAL DELETION" in r.stdout and "git checkout" in r.stdout          # the printed lines stay
+    assert "EXCEPTIONAL DELETION" in r.stdout and "git restore --source=" in r.stdout          # the printed lines stay
     [item] = q(v, "list").stdout.splitlines()
     assert item.startswith(f"- Q-{YYMMDD}-1 | Exceptional deletion recorded by dream-run-invented")
-    assert "git checkout" in item and "--restore" in item
+    assert "git restore --source=" in item and "--worktree" in item and "--restore" in item
     assert f"queued as Q-{YYMMDD}-1" in r.stdout
 
 

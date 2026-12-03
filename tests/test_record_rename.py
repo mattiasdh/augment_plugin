@@ -340,7 +340,7 @@ def test_folder_move_six_renames_no_signal(tmp_repo_vault):
     commit(tmp_repo_vault, "move folder")
     out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
     assert out.count("RECORDED  RENAME  ") == 6
-    assert "EXCEPTIONAL" not in out and "git checkout" not in out
+    assert "EXCEPTIONAL" not in out and "git restore" not in out
     for old in texts:
         assert last(tmp_repo_vault, old)["renamed_to"] == old.replace(old_dir, new_dir)
     assert record_rename.exceptional([], index(tmp_repo_vault), CFG) == []
@@ -357,7 +357,7 @@ def test_bulk_deletion_signalled(tmp_repo_vault):
     assert any("5 or more" in r for r in reasons), reasons
     out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
     assert out.count("RECORDED  DELETED  ") == 5
-    assert "EXCEPTIONAL DELETION" in out and f"git checkout {sha}^ --" in out
+    assert "EXCEPTIONAL DELETION" in out and f"git restore --source={sha}^ --worktree --" in out
     assert "'notes/10-19 Practice/bulk 1.md'" in out
 
 
@@ -374,7 +374,7 @@ def test_cited_deletion_signalled(tmp_repo_vault):
     commit(tmp_repo_vault, "delete")
     sha = git(tmp_repo_vault, "log", "-1", "--format=%h").strip()
     out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
-    assert "EXCEPTIONAL DELETION" in out and f"git checkout {sha}^ -- " in out
+    assert "EXCEPTIONAL DELETION" in out and f"git restore --source={sha}^ --worktree -- " in out
 
 
 def test_folder_emptied_signalled(tmp_repo_vault):
@@ -389,7 +389,9 @@ def test_signal_lines_shape():
     lines = record_rename.signal_lines(["5 sources deleted in one run (5 or more)"], "abc1234",
                                        ["notes/a b.md", "notes/c.md"])
     assert any("5 or more" in l for l in lines)
-    assert "git checkout abc1234^ -- 'notes/a b.md' notes/c.md" in "\n".join(lines)
+    assert "git restore --source=abc1234^ --worktree -- 'notes/a b.md' notes/c.md" in "\n".join(lines)
+    assert "git restore --source=HEAD --worktree -- notes/c.md" in "\n".join(
+        record_rename.signal_lines([], None, ["notes/c.md"]))
 
 
 def test_restore_reactivates(tmp_repo_vault):
@@ -578,14 +580,15 @@ def test_undo_prints_reversing_commands(tmp_repo_vault):
     lines = out.splitlines()
     i = lines.index(f"NOT REVERTED: {SOURCE_ID} renamed to {NEW_ID}; reverse it by recording the reverse, "
                     "run from the vault:")
-    assert lines[i + 1] == f"  git mv '{NEW_ID}' '{SOURCE_ID}'"
-    assert lines[i + 2].endswith(f"record_rename.py {tmp_repo_vault} '{NEW_ID}' '=>' '{SOURCE_ID}'")
+    assert lines[i + 1] == f"  mkdir -p '{FOLDER}'"
+    assert lines[i + 2] == f"  mv '{NEW_ID}' '{SOURCE_ID}'"
+    assert lines[i + 3].endswith(f"record_rename.py {tmp_repo_vault} '{NEW_ID}' '=>' '{SOURCE_ID}'")
     j = lines.index(f"NOT REVERTED: {other} recorded deleted; reverse it by recording the reverse, "
                     "run from the vault:")
-    assert lines[j + 1] == f"  git checkout {sha}^ -- '{other}'"
+    assert lines[j + 1] == f"  git restore --source={sha}^ --worktree -- '{other}'"
     assert lines[j + 2].endswith(f"--restore '{other}'")
     assert any(l.startswith(f"NOT REVERTED: {NOTE_ID} (citation repointed") for l in lines)
-    for cmd in lines[i + 1:i + 3] + lines[j + 1:j + 3]:                # the commands work as printed
+    for cmd in lines[i + 1:i + 4] + lines[j + 1:j + 3]:                # the commands work as printed
         r = subprocess.run(cmd.strip(), shell=True, cwd=str(tmp_repo_vault), capture_output=True, text=True)
         assert r.returncode == 0, (cmd, r.stdout, r.stderr)
     assert (tmp_repo_vault / NOTE_ID).read_text(encoding="utf-8") == CITING_NOTE
@@ -745,7 +748,7 @@ def test_cross_scope_into_out_of_scope_folder_not_recorded(tmp_repo_vault):
     before = hist_bytes(v)
     out = ok(v, "--from-detect", "--auto", "--run", RUN)
     assert "NOT RECORDED" in out and "out of scope" in out and new in out, out
-    assert "DELETED" not in out and "EXCEPTIONAL" not in out and "git checkout" not in out
+    assert "DELETED" not in out and "EXCEPTIONAL" not in out and "git restore" not in out
     assert hist_bytes(v) == before
     assert "Exceptional deletion" not in queue_text(v)
 
@@ -770,3 +773,105 @@ def test_deletion_still_recorded_with_no_vault_wide_match(tmp_repo_vault):
     commit(v, "delete")
     out = ok(v, "--from-detect", "--auto", "--run", RUN)
     assert f"RECORDED  DELETED  {SOURCE_ID}" in out
+
+
+# ---- final review I2: printed recovery and reversal commands never stage ----
+
+def closing_vault(v):
+    """The repo vault with a conformance-clean citing note that also cites `other source.md`."""
+    other = f"{FOLDER}/other source.md"
+    (v / NOTE_ID).write_text(CITING_NOTE.replace("[[another-concept]]", "[[sample-concept]]")
+                             .replace("[[other-source]]", "[[other source]]").split("\n## See also")[0],
+                             encoding="utf-8")
+    add_sources(v, {other: "# Other\n\nInvented other text.\n"}, cited_by=[NOTE_ID])
+    note = ledger.current_entry(str(v), NOTE_ID)
+    cf = note["compiled_from"] + [{"source": other, "hash": last(v, other)["hash"]}]
+    ledger.append(str(v), [ledger.wiki_entry(str(v), NOTE_ID, "cites the other source", compiled_from=cf)])
+    subprocess.run([sys.executable, str(SCRIPTS / "compact_index.py"), str(v)], check=True,
+                   capture_output=True)
+    commit(v, "seed")
+    return other
+
+
+def staged(v):
+    return git(v, "diff", "--cached", "--name-only").split()
+
+
+def shell(v, cmd):
+    r = subprocess.run(cmd, shell=True, cwd=str(v), capture_output=True, text=True)
+    assert r.returncode == 0, (cmd, r.stdout, r.stderr)
+    return r.stdout
+
+
+def close_local(v):
+    r = subprocess.run([sys.executable, str(SCRIPTS / "verify_close.py"), str(v), "--summary", "undo",
+                        "--no-push"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stdout
+
+
+def head_files(v):
+    return set(git(v, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"))
+
+
+def test_undo_commands_never_stage_and_close_commits_them(tmp_repo_vault):
+    v = tmp_repo_vault
+    other = closing_vault(v)
+    move(v)
+    git(v, "rm", "-q", other)
+    commit(v, "rename one, delete the other")
+    ok(v, "--from-detect", "--auto", "--run", RUN)
+    commit(v, "nightly record")
+    out = undo(v)
+    cmds = [l.strip() for l in out.splitlines() if l.startswith("  ")]
+    assert not any(c.startswith(("git mv", "git checkout", "git rm", "git add")) for c in cmds), cmds
+    assert f"  mv '{NEW_ID}' '{SOURCE_ID}'" in out.splitlines()
+    assert any(c.startswith("git restore --source=") and "--worktree" in c for c in cmds), cmds
+    for c in cmds:
+        shell(v, c)
+        assert staged(v) == [], c
+    close_local(v)
+    files = head_files(v)
+    assert SOURCE_ID in files and other in files and NEW_ID not in files
+    assert git(v, "status", "--porcelain") == ""
+
+
+def test_signal_restore_line_never_stages_and_close_commits_it(tmp_repo_vault):
+    v = tmp_repo_vault
+    closing_vault(v)
+    git(v, "rm", "-q", SOURCE_ID)
+    commit(v, "delete a cited source")
+    sha = git(v, "log", "-1", "--format=%h").strip()
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    line = next(l for l in out.splitlines() if l.strip().startswith("restore: "))
+    assert line.strip() == f"restore: git restore --source={sha}^ --worktree -- '{SOURCE_ID}'"
+    assert f"git restore --source={sha}^ --worktree -- '{SOURCE_ID}'" in queue_text(v)
+    commit(v, "nightly record")
+    shell(v, line.strip()[len("restore: "):])
+    assert staged(v) == []
+    ok(v, "--restore", SOURCE_ID)
+    close_local(v)
+    assert SOURCE_ID in head_files(v)
+    assert git(v, "status", "--porcelain") == ""
+
+
+def test_undo_of_a_restore_never_stages_and_close_commits_the_deletion(tmp_repo_vault):
+    v = tmp_repo_vault
+    other = closing_vault(v)
+    git(v, "rm", "-q", other)
+    commit(v, "delete")
+    ok(v, "--deleted", other)
+    commit(v, "recorded")
+    git(v, "checkout", "HEAD~2", "--", other)
+    git(v, "reset", "-q")                                  # back on disk, unstaged
+    ok(v, "--restore", other, "--auto", "--run", RUN)
+    commit(v, "restored by a run")
+    out = undo(v)
+    cmds = [l.strip() for l in out.splitlines() if l.startswith("  ")]
+    assert cmds[0] == f"rm '{other}'", cmds
+    for c in cmds:
+        shell(v, c)
+        assert staged(v) == [], c
+    close_local(v)
+    assert other not in head_files(v)
+    assert git(v, "status", "--porcelain") == ""

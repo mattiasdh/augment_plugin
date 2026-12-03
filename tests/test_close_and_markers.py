@@ -656,3 +656,14 @@ def test_note_record_new_source_still_needs_kind_hash_status(tmp_vault):
     r = run("note_record.py", tmp_vault, "source", "--id", "notes/10-19 Practice/unknown.md", "--hash", "deadbeef")
     assert r.returncode in (1, 2) and "--kind" in r.stderr
     assert (tmp_vault / "augment_wiki" / "history.jsonl").read_bytes() == before
+
+
+# ---- final review fixes ----
+
+def test_close_labels_a_deleted_note_deleted_or_moved(closable):
+    commit_note(closable, "notes/_inbox/gone.md", "# Gone\n\nBody.\n")
+    (closable / "notes" / "_inbox" / "gone.md").unlink()
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "left for you: notes/_inbox/gone.md (deleted or moved)" in r.stdout
+    assert "body edited" not in r.stdout

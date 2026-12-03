@@ -33,12 +33,14 @@ a tag nor an alias nor a mint is listed the same way.
 **Renames, deletions and restores (`record_rename.py`) are reversed by recording the
 reverse, never in the ledger alone**: the disk still shows the move, so a ledger-only
 revert would be re-recorded by the next detect. Each is printed `NOT REVERTED: <what>`
-with the exact commands that reverse it on the lines below, for the person to run: a
-rename, `git mv NEW OLD` then `record_rename.py <vault> NEW '=>' OLD` (which repoints
-the citing notes and rewrites their citation text back); a deletion, `git checkout
-<commit>^ -- OLD` (the deleting commit, or HEAD while it is uncommitted) then
-`record_rename.py <vault> --restore OLD`; a restore, `git rm OLD` then
-`record_rename.py <vault> --deleted OLD`. The citing notes' lines of the same operation
+with the exact commands that reverse it on the lines below, for the person to run from the
+vault: a rename, `mkdir -p` of OLD's folder and `mv NEW OLD`, then `record_rename.py <vault>
+NEW '=>' OLD` (which repoints the citing notes and rewrites their citation text back); a
+deletion, `git restore --source=<commit>^ --worktree -- OLD` (the deleting commit, or HEAD
+while it is uncommitted) then `record_rename.py <vault> --restore OLD`; a restore, `rm OLD`
+then `record_rename.py <vault> --deleted OLD`. None of them stages anything, so the sweep's
+`verify_close.py` (which refuses a pre-staged index) commits the files the ledger records as
+moved, restored or deleted. The vault path in them is absolute. The citing notes' lines of the same operation
 (repointed or keep-marked) are named as reversed with it. Undoing a tag passes `--no-link`,
 so the pair is also recorded as a `no-link` dismissal in `relations_dismissed.jsonl`.
 
@@ -51,6 +53,7 @@ _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
 import apply_aliases
+import record_rename
 from _gen_util import stamp
 
 GAINED = re.compile(r"Keyword \[\[([^\]]+)\]\] gained")
@@ -76,21 +79,22 @@ def source_op(d, root):
         if re.match(r"source .* (deleted|restored)[;:]", note):
             return f"{i} ({note[:120]}; reversed with its source)", []
         return None
-    rr = f"python3 {_q(os.path.join(HERE, 'record_rename.py'))} {_q(root)}"
+    rr = f"python3 {_q(os.path.join(HERE, 'record_rename.py'))} {_q(os.path.abspath(root))}"
     if st == "renamed" and d.get("renamed_to"):
         new = d["renamed_to"]
+        parent = os.path.dirname(i)
         return (f"{i} renamed to {new}",
-                [f"git mv {_q(new)} {_q(i)}", f"{rr} {_q(new)} '=>' {_q(i)}"])
+                ([f"mkdir -p {_q(parent)}"] if parent else [])
+                + [f"mv {_q(new)} {_q(i)}", f"{rr} {_q(new)} '=>' {_q(i)}"])
     if note.startswith("renamed from "):
         return "", []
     if st == "deleted" and d.get("deleted"):
         code = subprocess.run(["git", "log", "--diff-filter=D", "-1", "--format=%h", "--", i], cwd=root,
                               capture_output=True, text=True)
         commit = code.stdout.strip() if code.returncode == 0 and code.stdout.strip() else None
-        restore = f"git checkout {commit}^ -- {_q(i)}" if commit else f"git checkout HEAD -- {_q(i)}"
-        return f"{i} recorded deleted", [restore, f"{rr} --restore {_q(i)}"]
+        return f"{i} recorded deleted", [record_rename.restore_command(commit, [i]), f"{rr} --restore {_q(i)}"]
     if note.startswith("restored ("):
-        return f"{i} restored", [f"git rm {_q(i)}", f"{rr} --deleted {_q(i)}"]
+        return f"{i} restored", [f"rm {_q(i)}", f"{rr} --deleted {_q(i)}"]
     return None
 
 

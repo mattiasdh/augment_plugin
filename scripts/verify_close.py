@@ -32,9 +32,12 @@ no marker, never half a close:
     `augment_wiki/`, under `augment_memory/` (cards written, offers removed) and under the
     skills root `config.yaml` declares (reference edits, CHANGELOG lines, packages), tracked,
     new or deleted; a new note under `notes/_inbox/` whose frontmatter carries `assisted_by:`
-    (a capture the sweep made through write); elsewhere under `notes/` only a tracked note whose
-    change is frontmatter alone (same `hash_source` content hash as in HEAD), while a note with
-    its body edited is printed `left for you: <path> (body edited)` and never staged; any other
+    (a capture the sweep made through write); under `notes/`, the file side of a rename,
+    restore or deletion `record_rename.py` recorded since HEAD, with the recorded hash (the
+    reversal and recovery commands the plugin prints never stage, so the close does); elsewhere
+    under `notes/` only a tracked note whose change is frontmatter alone (same `hash_source`
+    content hash as in HEAD), while a note with its body edited is printed `left for you: <path>
+    (body edited)`, a deleted or moved one `(deleted or moved)`, and never staged; any other
     new note, and anything outside those trees (`.obsidian/`, say), is never staged. The staged paths are
     printed and exactly that set is committed. It refuses when `augment_wiki/.ledger.lock` or
     any other `*.lock` would be part of it.
@@ -58,7 +61,7 @@ inside a value also starts a new line, so one quoted text can carry the whole bl
 Exit 0 closed (or nothing to commit), 1 refused or stopped (the reason is printed), 2 usage.
 """
 import _cli
-import argparse, datetime, os, subprocess, sys
+import argparse, datetime, json, os, subprocess, sys
 _cli.help_guard()
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -259,18 +262,76 @@ def assisted_capture(vault, path):
     return False
 
 
+HISTORY_REL = "augment_wiki/history.jsonl"
+RETIRED = ("renamed", "deleted")
+
+
+def recorded_moves(vault):
+    """{NFC path: last entry} for the source lines appended to history.jsonl since HEAD that
+    record a rename (both paths), a restore or a deletion: what `record_rename.py` writes after
+    a move, a restore or a removal on disk that nothing has staged."""
+    from detect_changes import nfc
+    head = head_bytes(vault, HISTORY_REL) or b""
+    try:
+        with open(os.path.join(vault, HISTORY_REL), "rb") as f:
+            cur = f.read()
+    except OSError:
+        return {}
+    if cur.startswith(head):
+        new = cur[len(head):].splitlines()
+    else:                                   # not a pure append: every line HEAD lacks
+        seen = set(head.splitlines())
+        new = [l for l in cur.splitlines() if l not in seen]
+    out = {}
+    for line in new:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(e, dict) or not isinstance(e.get("id"), str) or e["id"].startswith(WIKI_DIR):
+            continue
+        note = str(e.get("note", ""))
+        if e.get("status") in RETIRED or note.startswith(("renamed from ", "restored (")):
+            out[nfc(e["id"])] = e
+    return out
+
+
+def recorded_move(vault, status, path, moves):
+    """True when the change to `path` is the file side of a move, restore or deletion the ledger
+    recorded since HEAD, with the recorded hash: a file on disk carries the live entry's hash, a
+    file gone from disk is retired in the ledger and HEAD's copy carried the retired entry's hash."""
+    from detect_changes import nfc
+    from hash_source import content_hash
+    e = moves.get(nfc(path))
+    if e is None:
+        return False
+    full = os.path.join(vault, path)
+    if os.path.exists(full):
+        return e.get("status") not in RETIRED and bool(e.get("hash")) and content_hash(full) == e["hash"]
+    if e.get("status") not in RETIRED:
+        return False
+    old = head_bytes(vault, path)
+    return old is not None and (not e.get("hash") or content_hash_bytes(old) == e["hash"])
+
+
 def plan(vault):
-    """(paths to stage, notes left for the person).
+    """(paths to stage, notes left for the person as (path, why)).
 
     Everything under augment_wiki/, augment_memory/ and the declared skills root (tracked,
-    new or deleted). A new note under notes/_inbox/ carrying `assisted_by:`. Elsewhere under
-    notes/, a tracked note only when its change is frontmatter alone, which is what the
-    plugin's own state writes are; a note with its body edited is left for the person, and any
-    other new note is never staged. Nothing outside those trees is touched."""
+    new or deleted). A new note under notes/_inbox/ carrying `assisted_by:`. Under notes/, the
+    file side of a rename, restore or deletion the ledger records since HEAD with the matching
+    hash (`recorded_move`: the reversal and recovery commands the plugin prints never stage).
+    Elsewhere under notes/, a tracked note only when its change is frontmatter alone, which is
+    what the plugin's own state writes are; a note with its body edited, deleted or moved is
+    left for the person, and any other new note is never staged. Nothing outside those trees
+    is touched."""
     stage, left = [], []
     owned = owned_dirs(vault)
+    moves = recorded_moves(vault)
     for status, path in changed_paths(vault):
         if path.startswith(tuple(owned)):
+            stage.append(path)
+        elif path.startswith(NOTES_DIR) and recorded_move(vault, status, path, moves):
             stage.append(path)
         elif status == "??" and path.startswith(INBOX_DIR):
             if assisted_capture(vault, path):
@@ -279,8 +340,14 @@ def plan(vault):
             if frontmatter_only(vault, path):
                 stage.append(path)
             else:
-                left.append(path)
+                left.append((path, "body edited" if os.path.exists(os.path.join(vault, path))
+                             else "deleted or moved"))
     return stage, left
+
+
+def say_left(left):
+    for p, why in left:
+        say(f"left for you: {p} ({why})")
 
 
 def is_lock(path):
@@ -311,8 +378,7 @@ def commit(vault, summary, trailers, day):
     if locks:
         refuse_locks(locks)
         return 1
-    for p in left:
-        say(f"left for you: {p} (body edited)")
+    say_left(left)
     if not stage:
         say("verify_close: nothing to stage after the marker; not committing.")
         return 1
@@ -434,8 +500,7 @@ def main(argv=None):
         refuse_locks(locks)
         return 1
     if not stage:
-        for p in left:
-            say(f"left for you: {p} (body edited)")
+        say_left(left)
         say("nothing to commit: the sweep wrote nothing the plugin owns, so there is no marker and no commit.")
         return 0
 
@@ -464,8 +529,7 @@ def main(argv=None):
 
     if args.no_commit:
         stage, left = plan(vault)
-        for p in left:
-            say(f"left for you: {p} (body edited)")
+        say_left(left)
         for p in stage:
             say(f"would stage: {p}")
         say(f"--no-commit: {len(stage)} path(s) ready, nothing committed. Commit them with "

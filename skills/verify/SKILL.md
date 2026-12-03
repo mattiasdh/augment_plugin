@@ -33,7 +33,7 @@ Where the vault holds no source folders at all, ask where the person's notes sho
 
 Then, within the folders now in scope, the cycle reports how many sources carry no status. Present them grouped by folder and take a decision in bulk, whole folders at a time rather than note by note. Declaring writes only the status line, does not touch the timestamps and does not change the content hash, so retagging a source that is already processed rebuilds nothing.
 
-**1b. Settle the renames and deletions the cycle left.** It records exact and git-backed ones itself; the queue holds an ambiguous rename and a path back on disk. A mistaken exceptional deletion is brought back with its `git checkout` line, then restored. A recorded deletion kept its notes' citations; `--deleted` with another choice rebuilds or supersedes them. Then resolve its queue item.
+**1b. Settle the renames and deletions the cycle left.** It records exact and git-backed ones itself; the queue holds an ambiguous rename and a path back on disk. A mistaken exceptional deletion is brought back with its `git restore` line, then restored. A recorded deletion kept its notes' citations; `--deleted` with another choice rebuilds or supersedes them. Then resolve its queue item.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/record_rename.py" <vault> 'OLD' '=>' 'NEW' [--edited]

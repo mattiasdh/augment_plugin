@@ -47,14 +47,16 @@ single match names the `record_rename.py` command that records it. Without `--au
 is exceptional when a declared folder or subfolder (one that held two or more sources,
 or a declared rule path) is left with no source, when 5 or more sources are deleted in
 the run, or when a deleted source is cited; it is still recorded, and the signal names
-the deleting commit and the `git checkout <commit>^ -- <paths>` line that brings the
-files back (`signal_lines`).
+the deleting commit and the `git restore --source=<commit>^ --worktree -- <paths>` line
+that brings the files back into the working tree, never the index (`signal_lines`).
 
 **Reversal is done by recording the reverse**, never by editing the ledger: undo a rename
-with `git mv NEW OLD` and `record_rename.py <vault> NEW '=>' OLD` (which repoints the
-citing notes and rewrites their citation text back), a deletion with `git checkout
-<commit>^ -- OLD` and `--restore OLD`, a restore with `git rm OLD` and `--deleted OLD`.
-`undo_run.py <vault> <run>` prints those commands for a night's writes.
+with `mkdir -p` and `mv NEW OLD` and `record_rename.py <vault> NEW '=>' OLD` (which repoints
+the citing notes and rewrites their citation text back), a deletion with `git restore
+--source=<commit>^ --worktree -- OLD` and `--restore OLD`, a restore with `rm OLD` and
+`--deleted OLD`. None of these stages anything; `verify_close.py` stages the moved, restored
+or deleted files the ledger records. `undo_run.py <vault> <run>` prints those commands for a
+night's writes.
 
 Idempotent: a rename, deletion or restore already recorded is reported `already
 recorded` and nothing is written. After any write the command runs compaction,
@@ -75,7 +77,8 @@ usage error.
 
 Importable: `find_citing(index, source_id)`, `rewrite_citations(note_path, old_base,
 new_base)`, `rewrite_text(text, old_base, new_base)`, `exceptional(deleted_ids, index,
-config)`, `signal_lines(reasons, commit, paths)`, `record_pair`, `record_deletion`,
+config)`, `signal_lines(reasons, commit, paths)`, `restore_command(commit, paths)`,
+`record_pair`, `record_deletion`,
 `record_restore`, `record_repoint`, `from_detect`.
 """
 import _cli
@@ -619,17 +622,22 @@ def exceptional(deleted_ids, index, config):
     return reasons
 
 
+def restore_command(commit, paths):
+    """The line that brings deleted files back into the working tree only, never the index:
+    from the deleting commit's parent, or from HEAD while the deletion is uncommitted. Nothing is
+    staged, so the sweep's close (which refuses a pre-staged index) commits the restored files."""
+    qp = " ".join(shlex.quote(p) for p in paths)
+    return f"git restore --source={commit + '^' if commit else 'HEAD'} --worktree -- {qp}"
+
+
 def signal_lines(reasons, commit, paths):
     """The exceptional-deletion signal: each reason, the deleting commit, the restore line.
 
     `commit` None means the deletion is not committed yet, so HEAD still holds the files.
     With no reasons, only the commit and restore lines (a second commit's group)."""
-    qp = " ".join(shlex.quote(p) for p in paths)
     lines = [f"EXCEPTIONAL DELETION  {r}" for r in reasons]
-    if commit:
-        lines += [f"  deleted in commit {commit}", f"  restore: git checkout {commit}^ -- {qp}"]
-    else:
-        lines += ["  deletion not committed yet", f"  restore: git checkout HEAD -- {qp}"]
+    lines += [f"  deleted in commit {commit}" if commit else "  deletion not committed yet",
+              f"  restore: {restore_command(commit, paths)}"]
     return lines + ["  then record_rename.py <vault> --restore PATH for each restored path"]
 
 
@@ -706,9 +714,7 @@ def queue_signal(vault, reasons, groups, run=None):
     commit. A queue that cannot be written is reported, never fatal: the signal has
     already been printed."""
     from _gen_util import load_queue
-    restore = "; ".join(f"git checkout {c}^ -- " + " ".join(shlex.quote(p) for p in paths)
-                        if c else "git checkout HEAD -- " + " ".join(shlex.quote(p) for p in paths)
-                        for c, paths in groups.items())
+    restore = "; ".join(restore_command(c, paths) for c, paths in groups.items())
     text = "Exceptional deletion recorded" + (f" by {run}" if run else "") + ": " + "; ".join(reasons)
     ask = (f"Keep the deletion, or restore the files ({restore}) and run record_rename.py <vault> "
            "--restore PATH for each restored path.")
