@@ -542,12 +542,12 @@ def main():
         if "#processed" not in aug:
             advisories.append(f"index says #processed, source's augment: does not: {i}")
         # The `wiki:` backlink line mirrors `produced` the way the tag does, and is
-        # kept in step by sync_backlinks.py; a disagreement is a sync not yet run.
+        # kept in step by sync_source_state.py; a disagreement is a sync not yet run.
         want = sorted({os.path.splitext(os.path.basename(p))[0]
                        for p in (e.get("produced") or [])})
         have = sorted(re.findall(r"\[\[([^\]|]+)", str(fm_.get("wiki", "")))) if fm_ else []
         if want != have:
-            advisories.append(f"wiki: backlinks disagree with produced (run sync_backlinks.py): {i}")
+            advisories.append(f"wiki: backlinks disagree with produced (run sync_source_state.py): {i}")
 
     # fragile source filenames (advisory: renaming a source is a human/VERIFY act)
     for p in srcs:

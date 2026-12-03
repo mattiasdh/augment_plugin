@@ -76,7 +76,7 @@ Freshness is owed per task, as in `rules/freshness.md`:
 
 A writing operation also closes the same way in both tiers:
 
-1. Run `compact_index` and `sync_backlinks`.
+1. Run `compact_index` and `sync_source_state`.
 2. Regenerate the views.
 3. Run `conformance`.
 4. Run `obsidian-git:commit-and-sync`, then confirm with `check_freshness` that the working copy is no longer ahead.

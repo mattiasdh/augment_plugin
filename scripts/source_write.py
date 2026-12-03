@@ -9,7 +9,12 @@ reproduce file bytes through a model:
   set      one system key in the frontmatter: `augment:` (the status),
            `created:`, `updated:` or `assisted_by:`. Metadata, outside the v2
            hash, so the content hash must come out unchanged, and the write is
-           refused if it would not. A bare-form file (declaration lines, no
+           refused if it would not. An `augment` value must be one of the four
+           statuses (`#to-process`, `#excluded`, `#processed #linked`,
+           `#processed #unlinked`); anything else, a typo included, is refused
+           and the file is left as it was. `set --from-index` takes no path:
+           it writes `augment:` and `wiki:` of every processed source from the
+           index, which is `sync_source_state.py`. A bare-form file (declaration lines, no
            `---` block) is given a block; a file with no frontmatter at all gets
            one. The person's own keys are never touched or reordered.
 
@@ -23,6 +28,7 @@ Every write keeps the file's newline convention, matching the line it is
 written beside. Nothing is written with --dry-run; the result is printed.
 
     python3 source_write.py <vault> set <path> <key> <value> [--dry-run]
+    python3 source_write.py <vault> set --from-index [--dry-run]
     python3 source_write.py <vault> callout <path> --kind ai|note --actor A
             --date YYYY-MM-DD --text "one paragraph" [--heading "## Section"] [--dry-run]
 
@@ -34,6 +40,7 @@ from hash_source import content_hash_bytes
 from _gen_util import source_path
 
 KEYS = ("augment", "created", "updated", "assisted_by")
+STATUSES = ("#to-process", "#excluded", "#processed #linked", "#processed #unlinked")
 _DECL = re.compile(rb"^(Status|augment|wiki|created|updated|assisted_by):")
 _BOM = b"\xef\xbb\xbf"
 
@@ -61,6 +68,8 @@ def _fence(lines):
 
 def _value(key, value):
     if key == "augment":
+        if value not in STATUSES:
+            raise ValueError(f"augment must be one of {', '.join(STATUSES)}; got {value!r}")
         return f'augment: "{value}"'.encode("utf-8")
     return f"{key}: {value}".encode("utf-8")
 
@@ -143,7 +152,9 @@ def main():
     ap.add_argument("vault")
     sub = ap.add_subparsers(dest="mode", required=True)
     s = sub.add_parser("set")
-    s.add_argument("path"); s.add_argument("key", choices=KEYS); s.add_argument("value")
+    s.add_argument("path", nargs="?"); s.add_argument("key", nargs="?", choices=KEYS)
+    s.add_argument("value", nargs="?")
+    s.add_argument("--from-index", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     c = sub.add_parser("callout")
     c.add_argument("path")
@@ -155,6 +166,18 @@ def main():
     c.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
+    if a.mode == "set" and a.from_index:
+        if a.path or a.key or a.value:
+            ap.error("set --from-index takes no path, key or value")
+        import sync_source_state
+        written, unchanged = sync_source_state.sync(a.vault, a.dry_run)
+        print(f"state: {written} written, {unchanged} unchanged" + (" (dry run)" if a.dry_run else ""))
+        for r in sync_source_state.sync.refused:
+            print(f"  REFUSED, write would move the content hash: {r}")
+        sys.exit(1 if sync_source_state.sync.refused else 0)
+    if a.mode == "set" and not (a.path and a.key and a.value is not None):
+        ap.error("set needs <path> <key> <value>, or --from-index")
+
     rel = os.path.normpath(a.path)
     if rel.startswith("..") or os.path.isabs(rel) or rel.startswith(("augment_wiki", "augment_memory")):
         print(f"REFUSED: {a.path} is not a source path inside the vault"); sys.exit(1)
@@ -164,7 +187,10 @@ def main():
     raw = open(p, "rb").read()
 
     if a.mode == "set":
-        out = set_key(raw, a.key, a.value)
+        try:
+            out = set_key(raw, a.key, a.value)
+        except ValueError as e:
+            print(f"REFUSED: {e}"); sys.exit(1)
         if out == raw:
             print(f"unchanged: {rel} already has {a.key}"); return
         if content_hash_bytes(out) != content_hash_bytes(raw):
