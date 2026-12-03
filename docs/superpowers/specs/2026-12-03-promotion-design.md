@@ -1,6 +1,6 @@
 # Promotion to aa: a repeating, checked, one-way sync from the vault to the office memory
 
-Date: 2026-12-03. Owner: mdh. Status: draft, revised after the builder check (2026-12-03), awaiting mdh's approval. Project 4 of 4 (reliability, rules alignment, cost and speed, promotion to aa). Builds on Project 1 (every vault state write through `scripts/ledger.py`) and fits Project 3 (conducted night, prepared decisions in the sweep queue, three tickable actions in the briefing, `verify` renamed `sweep`, `vault_query.py`). Project 3 is being built on another branch; this design names its commands by their new names (`sweep_queue.py`, `sweep_close.py`) and depends on its prepared-decision lines (Project 3 design §3).
+Date: 2026-12-03. Owner: mdh. Status: approved by mdh 2026-12-03 (revised after the builder check). Project 4 of 4 (reliability, rules alignment, cost and speed, promotion to aa). Builds on Project 1 (every vault state write through `scripts/ledger.py`) and fits Project 3 (conducted night, prepared decisions in the sweep queue, three tickable actions in the briefing, `verify` renamed `sweep`, `vault_query.py`). Project 3 is being built on another branch; this design names its commands by their new names (`sweep_queue.py`, `sweep_close.py`) and depends on its prepared-decision lines (Project 3 design §3).
 
 ## Intent
 
