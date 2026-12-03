@@ -1,0 +1,1 @@
+{"_expect": ["flags must be count"], "id": "augment_wiki/concept/sample-concept.md", "type": "concept", "kind": "principle", "title": "Sample concept holds for the fixture", "status": "#current", "compiled": "2026-11-20", "compiled_from": [], "flags": 1.5}

@@ -1,0 +1,1 @@
+{"_expect": ["processed is not written when status is excluded", "produced is not written when status is excluded"], "id": "notes/10-19 Practice/private-note.md", "kind": "note", "status": "excluded", "declared": "2026-11-02", "processed": "2026-11-20", "produced": []}

@@ -1,0 +1,1 @@
+{"_expect": ["does not match ^[0-9a-f]{8}$"], "id": "notes/10-19 Practice/sample-source.md", "kind": "note", "hash": "0a1b2c3d\n", "status": "processed", "processed": "2026-11-20", "produced": []}

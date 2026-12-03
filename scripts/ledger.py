@@ -27,6 +27,7 @@ PROFILE_VERSION = PROFILE["version"]
 
 HISTORY = os.path.join("augment_wiki", "history.jsonl")
 INDEX = os.path.join("augment_wiki", "index.jsonl")
+PENDING = os.path.join("augment_wiki", "history.pending")
 LOCK = os.path.join("augment_wiki", ".ledger.lock")
 LOCK_STALE = 60.0      # seconds after which a lock left by a dead writer is broken
 LOCK_WAIT = 10.0       # seconds to wait for a live writer before refusing
@@ -71,9 +72,10 @@ def _type_problem(key, value, typ):
             return None
         return f"{key} must be a non-empty string, got {value!r}"
     elif typ in _FORMATS:
-        ok = isinstance(value, str) and bool(_FORMATS[typ].match(value))
-    elif typ == "count":
-        ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+        ok = isinstance(value, str) and bool(_FORMATS[typ].fullmatch(value))
+    elif typ == "count":            # 1.0 counts, as Number.isInteger says after JSON.parse
+        ok = (not isinstance(value, bool) and isinstance(value, (int, float))
+              and float(value).is_integer() and value >= 0)
     elif typ == "true":
         ok = value is True
     elif typ == "string[]":
@@ -88,8 +90,22 @@ def _type_problem(key, value, typ):
 def _check(entry, spec, kind, prefix=""):
     """Every problem with `entry` against one table of the profile."""
     problems = []
-    required = spec.get("required", {})
-    optional = spec.get("optional", {})
+    required = dict(spec.get("required", {}))
+    optional = dict(spec.get("optional", {}))
+    rules = [r for r in spec.get("when", [])
+             if all(entry.get(k) in vs for k, vs in r["if"].items())]
+    forbidden = dict(spec.get("forbidden", {}))
+    for rule in rules:
+        cond = " and ".join(f"{k} is {' or '.join(vs)}" for k, vs in rule["if"].items())
+        for key in rule.get("optional", []):
+            if key in required:
+                optional[key] = required.pop(key)
+        for key in rule.get("forbidden", []):
+            required.pop(key, None)
+            forbidden[key] = f"{key} is not written when {cond}"
+        for key in rule.get("required", []):
+            if key not in entry:
+                problems.append(f"{prefix}missing required key {key!r} (required when {cond})")
     for key, typ in required.items():
         if key not in entry:
             problems.append(f"{prefix}missing required key {key!r}")
@@ -102,13 +118,13 @@ def _check(entry, spec, kind, prefix=""):
             p = _type_problem(prefix + key, entry[key], typ)
             if p:
                 problems.append(p)
-    for key, reason in spec.get("forbidden", {}).items():
+    for key, reason in forbidden.items():
         if key in entry:
             problems.append(prefix + reason)
     if not spec.get("open", False):
-        allowed = set(required) | set(optional)
+        allowed = set(spec.get("required", {})) | set(spec.get("optional", {}))
         for key in entry:
-            if key not in allowed and key not in spec.get("forbidden", {}):
+            if key not in allowed and key not in forbidden:
                 problems.append(f"{prefix}unexpected key {key!r} for a {kind} entry")
     for key, values in spec.get("enums", {}).items():
         if key in entry and entry[key] not in values:
@@ -116,16 +132,10 @@ def _check(entry, spec, kind, prefix=""):
     for key, pattern in spec.get("patterns", {}).items():
         value = entry.get(key)
         for v in (value if isinstance(value, list) else [value]):
-            if isinstance(v, str) and not re.match(pattern, v):
+            if isinstance(v, str) and not re.fullmatch(pattern, v):
                 problems.append(f"{prefix}{key}: {v!r} does not match {pattern}")
-    for rule in spec.get("when", []):
-        if all(entry.get(k) in vs for k, vs in rule["if"].items()):
-            cond = " and ".join(f"{k} is {' or '.join(vs)}" for k, vs in rule["if"].items())
-            for key in rule["required"]:
-                if key not in entry:
-                    problems.append(f"{prefix}missing required key {key!r} (required when {cond})")
     if spec.get("from_id"):
-        m = re.match(spec["patterns"]["id"], entry["id"]) if isinstance(entry.get("id"), str) else None
+        m = re.fullmatch(spec["patterns"]["id"], entry["id"]) if isinstance(entry.get("id"), str) else None
         if m:
             for key, template in spec["from_id"].items():
                 want = template.format(**m.groupdict())
@@ -177,6 +187,25 @@ def read_index(vault):
 
 def _ledger_ids(vault):
     return {e.get("id") for _, e in _jsonl(os.path.join(vault, HISTORY)) if isinstance(e, dict)}
+
+
+def current_entry(vault, id):
+    """The last entry for an id, compacted or not: index, then history, then history.pending/.
+
+    The index lags the ledger until the next compaction, so building a new line from
+    the index alone would quietly revert a newer state (a note marked #stale since,
+    or minted and not yet compacted). Later files win, in compaction's own order.
+    """
+    paths = [os.path.join(vault, INDEX), os.path.join(vault, HISTORY)]
+    pending = os.path.join(vault, PENDING)
+    if os.path.isdir(pending):
+        paths += [os.path.join(pending, f) for f in sorted(os.listdir(pending)) if f.endswith(".jsonl")]
+    last = None
+    for p in paths:
+        for _, e in _jsonl(p):
+            if isinstance(e, dict) and e.get("id") == id:
+                last = e
+    return last
 
 
 # ---- appending ----
@@ -296,18 +325,18 @@ _PER_WRITE = ("note", "auto", "run", "prev")
 
 
 def wiki_entry(vault, rel, note, auto=False, run=None, **overrides):
-    """A wiki-note line built from the note's current index entry.
+    """A wiki-note line built from the note's current entry (see `current_entry`).
 
     Carries the note's state (every key the profile knows for a wiki entry) and
     drops what belonged to the previous write (`note`, `auto`, `run`, `prev`) and
-    what the index only projects (`used`). A note minted this cycle and not yet
-    compacted is read from its own frontmatter. The title falls back to the note's
+    what the index only projects (`used`). A note with no entry anywhere in the
+    ledger is read from its own frontmatter. The title falls back to the note's
     H1, never to "". `overrides` are applied last; an override of None removes the key.
     """
     rel = rel.replace(os.sep, "/")
-    base = read_index(vault).get(rel)
+    base = current_entry(vault, rel)
     path = os.path.join(vault, rel)
-    if base is None:                       # minted this cycle, not yet compacted
+    if base is None:                       # no ledger line for it yet
         facts = _note_facts(path)
         base = {"id": rel, "type": facts.get("type"), "kind": facts.get("kind"),
                 "status": facts.get("status") or "#current", "compiled": facts.get("compiled"),

@@ -155,10 +155,10 @@ def test_wiki_entry_from_index(tmp_vault):
 
 
 def test_wiki_entry_drops_projection_and_previous_write_keys(tmp_vault):
-    p = tmp_vault / "augment_wiki" / "index.jsonl"
+    p = tmp_vault / "augment_wiki" / "history.jsonl"
     carried = dict(NOTE_ENTRY, public_figure=True, note="old reason", auto=True, run="dream-run-2026-11-01",
                    used={"opens": 3})
-    p.write_text(json.dumps(carried) + "\n")
+    p.write_text(p.read_text() + json.dumps(carried) + "\n")
     e = ledger.wiki_entry(str(tmp_vault), NOTE_ID, "new reason")
     assert e["public_figure"] is True                # state is carried
     assert e["note"] == "new reason"
@@ -172,17 +172,48 @@ def test_wiki_entry_overrides(tmp_vault):
 
 
 def test_wiki_entry_title_fallback(tmp_vault):
-    p = tmp_vault / "augment_wiki" / "index.jsonl"
     untitled = {k: v for k, v in NOTE_ENTRY.items() if k != "title"}
-    p.write_text(json.dumps(untitled) + "\n")
+    for p in (tmp_vault / "augment_wiki" / "index.jsonl", tmp_vault / "augment_wiki" / "history.jsonl"):
+        p.write_text(json.dumps(untitled) + "\n")
     e = ledger.wiki_entry(str(tmp_vault), NOTE_ID, "r")
     assert e["title"] == "Sample concept holds for the fixture"
     p.write_text(json.dumps(dict(NOTE_ENTRY, title="")) + "\n")
     assert ledger.wiki_entry(str(tmp_vault), NOTE_ID, "r")["title"] == "Sample concept holds for the fixture"
 
 
-def test_wiki_entry_unindexed_note_from_frontmatter(tmp_vault):
+def test_wiki_entry_newer_history_line_wins_over_index(tmp_vault):
+    with open(tmp_vault / "augment_wiki" / "history.jsonl", "a") as f:
+        f.write(json.dumps(dict(NOTE_ENTRY, status="#stale", stale_reason="source edited")) + "\n")
+    e = ledger.wiki_entry(str(tmp_vault), NOTE_ID, "r")
+    assert (e["status"], e["stale_reason"]) == ("#stale", "source edited")
+
+
+def test_wiki_entry_finds_uncompacted_mint(tmp_vault):
+    minted = dict(NOTE_ENTRY, id="augment_wiki/concept/minted-note.md", title="Minted note")
+    with open(tmp_vault / "augment_wiki" / "history.jsonl", "a") as f:
+        f.write("\n" + json.dumps(minted) + "\n")
+    e = ledger.wiki_entry(str(tmp_vault), minted["id"], "r")
+    assert e["compiled_from"] == NOTE_ENTRY["compiled_from"] and e["title"] == "Minted note"
+
+
+def test_wiki_entry_pending_line_wins_over_history(tmp_vault):
+    pending = tmp_vault / "augment_wiki" / "history.pending"
+    pending.mkdir()
+    (pending / "20261203T1000.jsonl").write_text(json.dumps(dict(NOTE_ENTRY, flags=1)) + "\n")
+    (pending / "20261203T1100.jsonl").write_text(json.dumps(dict(NOTE_ENTRY, flags=2)) + "\n")
+    assert ledger.wiki_entry(str(tmp_vault), NOTE_ID, "r")["flags"] == 2
+
+
+def test_count_accepts_integral_float_never_bool():
+    e = dict(NOTE_ENTRY, flags=1.0)
+    assert ledger.validate(e) == []
+    assert ledger.validate(dict(NOTE_ENTRY, flags=True))
+    assert ledger.validate(dict(NOTE_ENTRY, flags=-1))
+
+
+def test_wiki_entry_unrecorded_note_from_frontmatter(tmp_vault):
     (tmp_vault / "augment_wiki" / "index.jsonl").write_text("")
+    (tmp_vault / "augment_wiki" / "history.jsonl").write_text("")
     e = ledger.wiki_entry(str(tmp_vault), NOTE_ID, "minted")
     assert (e["type"], e["kind"], e["status"], e["compiled"]) == ("concept", "principle", "#current", "2026-11-20")
     assert e["title"] == "Sample concept holds for the fixture"
