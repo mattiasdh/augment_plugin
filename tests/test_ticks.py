@@ -329,14 +329,13 @@ def test_your_three_fact_from_the_ranking_file(tmp_vault):
                        {"id": "Q-261201-9", "rev": 1, "line": "fourth, never read", "tickable": True}],
                "reasons": {a: "blocks the batch", b: "needs a model"}}
     (d / "ranking-20261208.json").write_text(json.dumps(ranking), encoding="utf-8")
-    q(tmp_vault, "update", a, "--reason", "now a sharper reason")                                    # rev 2 after the ranking
     y = json.loads(run_gen(tmp_vault, "--date", "2026-12-07").stdout)["your_three"]
     assert y["source"] == "augment_wiki/view/briefings/ranking-20261208.json"
     assert [i["id"] for i in y["items"]] == [a, b]                                                 # the third is dropped, three cap
     assert [x["id"] for x in y["dropped"]] == [gone]
     first, second = y["items"]
-    assert first["rev"] == 2 and first["ranked_rev"] == 1 and first["why"] == "blocks the batch"
-    assert first["tick_line"] == f"- [ ] {a} r2 · a-note gets Keyword b-note · recommend approve: now a sharper reason"
+    assert first["rev"] == 1 and first["why"] == "blocks the batch"                                # the revision ranked still stands
+    assert first["tick_line"] == f"- [ ] {a} r1 · a-note gets Keyword b-note · recommend approve: same mechanism"
     assert second["tickable"] is False and second["tick_line"].endswith(" · answer in a sweep") and second["tick_line"].startswith(f"- {b} r1")
     assert y["markdown"].splitlines() == ["## Your three", first["tick_line"], second["tick_line"], "", "Tick: [x] approve, [-] reject, [>] hold. Unticked lines stay open."]
     assert [x["id"] for x in y["items"]] == [a, b] and c not in y["markdown"]
@@ -352,6 +351,19 @@ def test_your_three_fact_from_the_ranking_file(tmp_vault):
     assert y["items"] == [] and y["markdown"] == "" and "no ranking file" in y["note"]
     (d / "ranking-20261208.json").write_text('{"top": "nope"}', encoding="utf-8")
     assert json.loads(run_gen(tmp_vault, "--date", "2026-12-07").stdout)["your_three"]["items"] == []
+
+
+def test_ranking_entry_for_a_changed_revision_is_dropped(tmp_vault):
+    a, b = add(tmp_vault), add(tmp_vault, text="c with d")
+    d = tmp_vault / "augment_wiki" / "view" / "briefings"
+    d.mkdir(parents=True)
+    (d / "ranking-20261208.json").write_text(json.dumps({"top": [
+        {"id": a, "rev": 1, "line": "described at r1", "tickable": True},
+        {"id": b, "rev": 1, "line": "c gets Keyword d", "tickable": True}]}), encoding="utf-8")
+    q(tmp_vault, "update", a, "--on-approve", cmd("--other"), "--on-reject", "none")              # r2 after the ranking
+    y = json.loads(run_gen(tmp_vault, "--date", "2026-12-07").stdout)["your_three"]
+    assert y["dropped"] == [{"id": a, "why": "changed since ranked"}]
+    assert [i["id"] for i in y["items"]] == [b] and a not in y["markdown"] and "described at r1" not in y["markdown"]
 
 
 def test_your_three_rendered_with_non_tickable_marker(tmp_vault):

@@ -35,14 +35,16 @@ applies the next night. The ranking phase of the nightly cycle chooses the three
      "reasons": {"CV-261204-1": "settles two pairs and blocks the relation batch"}}
 
 `top` lists at most three items, most important first (extra entries are ignored). `id` is
-an open item's id as `sweep_queue.py ranked` prints it; `rev` is the revision it ranked;
+an open item's id as `sweep_queue.py ranked` prints it; `rev` is the revision it ranked (an entry
+whose item has moved to another revision since is dropped, "changed since ranked", never shown
+with a line written for the old one);
 `line` is one plain English line naming the proposal (no newline; wikilinks allowed), the
 part of the tick line after the id; `tickable` is false when approving needs a conversation
 (a split's target notes, a supersession's wording), and is true otherwise. `reasons` maps an
 id to one line saying why it is in the three; it is carried to the facts as `why` and is
 not written into the tick line. The generator takes the tick line's revision, recommendation
 and reason from the queue itself (never from the ranking file), and drops an entry whose item is no longer
-open. The `your_three` fact holds `items` (each with its ready-made `tick_line`), `dropped`,
+open or has changed revision. The `your_three` fact holds `items` (each with its ready-made `tick_line`), `dropped`,
 `source` (the ranking file, or null when there is none, with a `note`) and `markdown`: the whole
 section, to be written into the note as it stands. It is empty when there are no items,
 and then the section is left out.
@@ -408,11 +410,14 @@ def your_three(root, morning):
         if it is None:
             out["dropped"].append({"id": item_id, "why": "not an open item in the queue now"})
             continue
+        if t.get("rev") != it.current_rev:         # the line describes another revision: never paired with this one
+            out["dropped"].append({"id": item_id, "why": "changed since ranked"})
+            continue
         rec, reason = it.recommendation or (None, None)
         tickable = it.approve_kind() != "none" and t.get("tickable") is not False
         line = _ticks.one_line(t.get("line")) or _ticks.one_line(it.parts()[1])
         out["items"].append({
-            "id": item_id, "rev": it.current_rev, "ranked_rev": t.get("rev"), "line": line, "tickable": tickable,
+            "id": item_id, "rev": it.current_rev, "line": line, "tickable": tickable,
             "recommendation": rec, "reason": reason, "why": _ticks.one_line(reasons.get(item_id)),
             "tick_line": _ticks.format_line(item_id, it.current_rev, line, rec, reason, tickable)})
     if out["items"]:
