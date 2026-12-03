@@ -84,7 +84,7 @@ describe("an untouched inbox draft of Claude's", () => {
     await expect(w.write(repo, { path: "notes/_inbox/Own words.md", content: draft("x") }, NOW.slice(0, 10), BY)).rejects.toThrow(/not an unfiled Claude draft/);
     await vault.capture(repo, { title: "Keep tags", body: "Text.", authorship: "model" }, NOW, BY);
     await expect(w.write(repo, { path: "notes/_inbox/Keep tags.md", content: "---\naugment: \"#processed\"\n---\nx\n" }, NOW.slice(0, 10), BY)).rejects.toThrow(/must stay an unfiled Claude draft/);
-    await w.sourceSet(repo, { path: "notes/_inbox/Keep tags.md", key: "augment", value: "#processed" }, BY);
+    await w.sourceSet(repo, { path: "notes/_inbox/Keep tags.md", key: "augment", value: "#processed #linked" }, BY);
     await expect(w.write(repo, { path: "notes/_inbox/Keep tags.md", content: draft("x") }, NOW.slice(0, 10), BY)).rejects.toThrow(/not an unfiled Claude draft/);
   });
 
@@ -165,8 +165,8 @@ describe("the connector's column of surfaces.md", () => {
 
   it("parks ledger entries and refuses malformed ones", async () => {
     const repo = repoWith();
-    expect(await w.appendHistory(repo, [{ id: "notes/x.md", event: "flag" }], NOW, BY)).toMatch(/history\.pending\/202610030915-\w+\.jsonl/);
-    await expect(w.appendHistory(repo, [{ event: "no id" }], NOW, BY)).rejects.toThrow(/string id/);
+    expect(await w.appendHistory(repo, [{ id: "notes/x.md", event: "comment", date: "2026-10-03" }], NOW, BY)).toMatch(/history\.pending\/202610030915-\w+\.jsonl/);
+    await expect(w.appendHistory(repo, [{ event: "comment", date: "2026-10-03" }], NOW, BY)).rejects.toThrow(/entry 1 \(no id\): missing required key 'id'/);
   });
 
   it("writes a memory card and its index in one commit, and refuses a stale head", async () => {

@@ -10,6 +10,7 @@ import * as w from "./write";
 import * as usage from "./usage";
 import * as skillmem from "./skillmem";
 import * as record from "./record";
+import { PROFILE_VERSION } from "./profile";
 
 export const VERSION = "0.1.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -50,6 +51,7 @@ export const TOOLS: Tool[] = [
       return `AUGMENT CONNECTOR: vault read at commit ${head.oid.slice(0, 7)} (${head.date}). Reads see the last push to GitHub; edits not yet synced from Obsidian are not visible.\n` +
         (author ? `The person is ${author} (author: in config.yaml): a [!note] callout and anything recorded as theirs carries this name.\n`
           : `No author: is set in config.yaml, so a [!note] callout cannot be written until the person's name is added there.\n`) +
+        `write profile v${PROFILE_VERSION}\n` +
         `This connector serves ${names.length} tools: ${names.join(", ")}. If any of these is missing from your tool list, claude.ai holds a stale copy of the connector's tools: ask the person to reconnect it (Settings, Connectors) or to switch the missing tools on, and do not substitute another server's tool.\n` +
         (await m.context(s(a.project) ?? "")) +
         (await record.live(ctx.repo).catch(() => ""));

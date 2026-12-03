@@ -23,6 +23,7 @@ import type { Change, Repo } from "./github";
 import { Refused, splitNote } from "./memory";
 import { cleanPath, inboxPath, loadConfig, scopeOf, skillsRoot, type Config } from "./vault";
 import { contentHash, KEYS, SourceRefused, writeCallout, writeKey } from "./source";
+import { validateEntry } from "./profile";
 
 type Place = "wiki" | "memory" | "session" | "skill" | "inbox" | "source" | "closed";
 
@@ -197,8 +198,11 @@ async function sourceFor(repo: Repo, path: string): Promise<string> {
   return p;
 }
 
+/** The statuses a source's `augment:` takes, as `source_write.py` STATUSES: anything else, a typo included, is refused. */
+export const STATUSES = ["#to-process", "#excluded", "#processed #linked", "#processed #unlinked"];
+
 const VALUE: Record<string, RegExp> = {
-  augment: /^#[a-z][a-z-]*$/,
+  augment: new RegExp(`^(?:${STATUSES.join("|")})$`),
   created: /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/,
   updated: /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/,
   assisted_by: /^[a-z0-9-]+\/[A-Za-z0-9._-]+$/,
@@ -209,7 +213,7 @@ export async function sourceSet(repo: Repo, a: { path: string; key: string; valu
   const key = String(a.key ?? "");
   if (!(KEYS as readonly string[]).includes(key)) throw new Refused(`${key} is not a system key; only ${KEYS.join(", ")} are written`);
   const v = String(a.value ?? "").trim();
-  if (!VALUE[key].test(v)) throw new Refused(`${v} is not a valid ${key} value`);
+  if (!VALUE[key].test(v)) throw new Refused(`${v} is not a valid ${key} value${key === "augment" ? `: augment must be one of ${STATUSES.join(", ")}` : ""}`);
   let changed = false;
   await commitFresh(repo, `SOURCE: ${key} ${v} on ${p}\n\nAssisted-by: ${by}`, async () => {
     const cur = await repo.readExact(p);
@@ -239,9 +243,11 @@ export async function sourceCallout(repo: Repo, a: { path: string; text: string;
     try { out = writeCallout(cur.text, kind, actor, now.slice(0, 10), text, now, a.heading); }
     catch (e) { throw e instanceof SourceRefused ? new Refused(`${p}: ${e.message}`) : e; }
     hashes = [await contentHash(cur.text), await contentHash(out)];
-    const entry = { id: `comment-run-${now.slice(0, 10)}-${p.split("/").pop()!.replace(/\.md$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)}`,
+    const slug = p.split("/").pop()!.replace(/\.md$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+    const entry = { id: `comment-run-${now.slice(0, 10)}${slug ? `-${slug}` : ""}`,
       kind: "comment_run", ran: now.slice(0, 10), source: p, old_hash: hashes[0], new_hash: hashes[1], by,
       restaled: [], note: "Written through the connector; the wiki notes compiled from this source are re-staled by the next detect_changes run." };
+    checkEntries([entry]);
     return [{ path: p, text: out }, pending([entry], now)];
   });
   return `commented on ${p} (hash ${hashes[0]} -> ${hashes[1]}). The wiki notes compiled from it go stale at the next nightly detect, and are rebuilt from the source with the comment.`;
@@ -257,12 +263,19 @@ function pending(entries: object[], now: string): Change {
   return { path: `${PENDING}/${stamp}-${rand}.jsonl`, text: entries.map((e) => JSON.stringify(e)).join("\n") + "\n" };
 }
 
+/** Refuse unless every entry meets the write profile, naming every problem as `ledger.append` does; nothing is parked on any. */
+function checkEntries(entries: unknown[]): void {
+  const problems: string[] = [];
+  entries.forEach((e, i) => {
+    const id = e && typeof e === "object" && !Array.isArray(e) ? ((e as { id?: unknown }).id ?? "no id") : "not an object";
+    problems.push(...validateEntry(e).map((p) => `entry ${i + 1} (${typeof id === "string" ? id : JSON.stringify(id)}): ${p}`));
+  });
+  if (problems.length) throw new Refused(`${problems.join("; ")}; nothing written`);
+}
+
 export async function appendHistory(repo: Repo, entries: unknown, now: string, by: string): Promise<string> {
   if (!Array.isArray(entries) || !entries.length) throw new Refused("entries must be a non-empty list of objects");
-  entries.forEach((e, i) => {
-    if (!e || typeof e !== "object" || Array.isArray(e) || typeof (e as { id?: unknown }).id !== "string" || !(e as { id: string }).id)
-      throw new Refused(`entry ${i} is not an object with a string id; nothing written`);
-  });
+  checkEntries(entries);
   const c = pending(entries as object[], now);
   await commitFresh(repo, `LEDGER: ${entries.length} pending entr${entries.length === 1 ? "y" : "ies"}\n\nAssisted-by: ${by}`, async () => [c]);
   return `parked ${entries.length} entr${entries.length === 1 ? "y" : "ies"} in ${c.path}; compact_index.py merges them into history.jsonl at the next script-capable run (the nightly cycle at the latest)`;
