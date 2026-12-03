@@ -1,0 +1,156 @@
+{
+  "version": "1",
+  "description": "The shapes a NEW ledger line must meet, per entry kind: strict on write. The legacy schemas (history-entry.json, index-entry.json) stay the lenient read definition, since the ledger is never rewritten. Read by scripts/ledger.py and by the connector, neither with a schema library, so the format is a plain table. Per kind: `required` and `optional` map a key to a type; `open` false refuses any key in neither; `forbidden` maps a key to the reason it is refused; `enums` list allowed values; `patterns` are regexes a string value (or each string in a list) must match, written in Python syntax (a reader in JavaScript rewrites `(?P<name>` to `(?<name>`); `when` adds required keys when another key holds one of the listed values; `from_id` requires a key to equal a template filled from the id pattern's named groups; `items` gives the same table for each object of an `object[]` value. Types: string, text (non-empty after trimming), date and datetime (per `formats`), count (integer >= 0, not a boolean), true (exactly true), string[], object[], any.",
+  "formats": {
+    "date": "^\\d{4}-\\d{2}-\\d{2}$",
+    "datetime": "^\\d{4}-\\d{2}-\\d{2}( \\d{2}:\\d{2})?$"
+  },
+  "kinds": {
+    "source": {
+      "description": "A source note in the person's tree; the id is its vault-relative path.",
+      "open": false,
+      "required": {
+        "id": "text",
+        "kind": "string",
+        "hash": "string",
+        "status": "string",
+        "processed": "date",
+        "produced": "string[]"
+      },
+      "optional": {
+        "note": "string",
+        "renamed_to": "string",
+        "renamed": "date",
+        "deleted": "date",
+        "declared": "date",
+        "corrects": "string",
+        "auto": "true",
+        "run": "string"
+      },
+      "enums": {
+        "kind": ["session", "note", "reference", "correction"],
+        "status": ["processed", "excluded", "renamed", "deleted"]
+      },
+      "patterns": {
+        "id": "^(?!augment_wiki/|/).+\\.md$",
+        "hash": "^[0-9a-f]{8}$",
+        "renamed_to": "^(?!augment_wiki/|/).+\\.md$",
+        "produced": "^augment_wiki/.+\\.md$",
+        "run": "^[a-z]+(-[a-z]+)*-\\d{4}-\\d{2}-\\d{2}([a-z]|-[a-z0-9-]+)?$"
+      }
+    },
+    "wiki": {
+      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind.",
+      "open": false,
+      "required": {
+        "id": "text",
+        "type": "string",
+        "title": "text",
+        "status": "string",
+        "compiled": "date",
+        "compiled_from": "object[]",
+        "flags": "count"
+      },
+      "optional": {
+        "kind": "string",
+        "note": "string",
+        "auto": "true",
+        "run": "string",
+        "public_figure": "true",
+        "stale_reason": "string",
+        "flag_log": "object[]",
+        "unincorporated": "count",
+        "corrects": "string",
+        "prev": "string[]",
+        "retired": "true"
+      },
+      "enums": {
+        "type": ["concept", "entity", "theme", "tension", "hub"],
+        "kind": ["person", "place", "organisation", "product", "tool", "project", "principle", "method", "model", "metric", "standard", "claim", "procedure"],
+        "status": ["#current", "#stale", "#flagged", "#contested", "#superseded"]
+      },
+      "patterns": {
+        "id": "^augment_wiki/.+\\.md$",
+        "run": "^[a-z]+(-[a-z]+)*-\\d{4}-\\d{2}-\\d{2}([a-z]|-[a-z0-9-]+)?$"
+      },
+      "when": [
+        {"if": {"type": ["concept", "entity"]}, "required": ["kind"]}
+      ],
+      "items": {
+        "compiled_from": {
+          "open": false,
+          "required": {"source": "text", "hash": "string"},
+          "optional": {},
+          "patterns": {
+            "source": "^(?!augment_wiki/|/).+\\.md$",
+            "hash": "^[0-9a-f]{8}$"
+          }
+        }
+      }
+    },
+    "run": {
+      "description": "A run marker. The required core is closed; the report around it stays open.",
+      "open": true,
+      "required": {
+        "id": "text",
+        "kind": "string",
+        "ran": "datetime"
+      },
+      "optional": {
+        "note": "string"
+      },
+      "forbidden": {
+        "date": "'date' is not written on a run entry; the run's date goes in 'ran'"
+      },
+      "patterns": {
+        "id": "^(?P<op>[a-z]+)-run-\\d{4}-\\d{2}-\\d{2}([a-z]|-[a-z0-9-]+)?$",
+        "kind": "^[a-z]+_run$"
+      },
+      "from_id": {
+        "kind": "{op}_run"
+      }
+    },
+    "event": {
+      "description": "An event recorded against a source rather than a state for it.",
+      "open": false,
+      "required": {
+        "id": "text",
+        "event": "string",
+        "date": "date"
+      },
+      "optional": {
+        "by": "string",
+        "restales": "string[]",
+        "note": "string"
+      },
+      "enums": {
+        "event": ["comment"]
+      },
+      "patterns": {
+        "id": "^(?!augment_wiki/|/).+\\.md$",
+        "restales": "^augment_wiki/.+\\.md$"
+      }
+    },
+    "tooling": {
+      "description": "Tooling state that is not a note, a source or a run: the restyle queue is the live case; scope and config are retired declarations.",
+      "open": false,
+      "required": {
+        "id": "text",
+        "kind": "string"
+      },
+      "optional": {
+        "declared": "date",
+        "batch": "count",
+        "pending": "string[]",
+        "done": "string[]",
+        "closed": "date",
+        "completed": "count",
+        "retired": "true",
+        "note": "string"
+      },
+      "enums": {
+        "kind": ["restyle", "scope", "config"]
+      }
+    }
+  }
+}

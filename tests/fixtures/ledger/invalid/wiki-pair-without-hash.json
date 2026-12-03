@@ -1,0 +1,1 @@
+{"_expect": ["compiled_from[0]: missing required key 'hash'"], "id": "augment_wiki/concept/sample-concept.md", "type": "concept", "kind": "principle", "title": "Sample concept holds for the fixture", "status": "#current", "compiled": "2026-11-20", "compiled_from": [{"source": "notes/10-19 Practice/sample-source.md"}], "flags": 0}

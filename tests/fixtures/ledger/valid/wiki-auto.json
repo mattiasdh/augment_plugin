@@ -1,0 +1,1 @@
+{"id": "augment_wiki/entity/sample-tool.md", "type": "entity", "kind": "tool", "title": "Sample tool", "status": "#stale", "compiled": "2026-11-21", "compiled_from": [{"source": "notes/10-19 Practice/sample-source.md", "hash": "0a1b2c3d"}], "flags": 1, "stale_reason": "source edited", "note": "Keyword [[sample-concept]] gained", "auto": true, "run": "dream-run-2026-12-03b"}
