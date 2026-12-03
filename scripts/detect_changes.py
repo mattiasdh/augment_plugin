@@ -21,7 +21,11 @@ edited-rename candidate. One candidate is a `RENAME`; several, or none, is `MISS
 with the candidate count. Whether git itself records the move (the commit that
 deleted the old path pairs it with the new one, or the working tree does) is reported
 too, since an edited rename is recorded unattended only with that evidence.
-Recording is `record_rename.py`'s job; this script only reports.
+When the scope path holds no candidate at all, the search goes vault-wide (every .md outside
+`augment_wiki/`, `augment_memory/`, `augment_plugin/` and dot-folders, ignored folders
+included) for unindexed files carrying the exact hash: a move across scope folders. Its
+finding carries `"cross": true` and `in_scope`, whether config declares the new path in
+scope. Recording is `record_rename.py`'s job; this script only reports.
 
 A source the person removed is recorded `status: deleted`, one they renamed leaves its
 old path `status: renamed` beside the new entry (CONTRACT §5). Neither is reported
@@ -39,6 +43,7 @@ Output, text (default), one line per finding, old path first, `=>` pointing to t
     DRIFT  <id>  <old hash> => <new hash>
     RENAME  <old> => <new>
     RENAME (edited)  <old> => <new>
+    RENAME (moved out of its scope path)  <old> => <new>
     MISSING  <id>  candidates=<n>
     REAPPEARED  <id>
     NOTICE  <text>
@@ -47,8 +52,9 @@ then a summary line beginning `changed-inputs:`. With `--json`, one JSON object 
 and no summary:
 
     {"type": "drift", "id", "old", "new", "produced"}            (old/new are hashes)
-    {"type": "rename", "old", "new", "edited", "git", "candidates"}
-    {"type": "missing", "old", "new": null, "edited", "git": false, "candidates", "checked"}
+    {"type": "rename", "old", "new", "edited", "git", "candidates", "cross", "in_scope"}
+    {"type": "missing", "old", "new": null, "edited", "git": false, "candidates", "checked",
+     "cross"}
     {"type": "reappeared", "old", "new": null, "edited": false, "git": false,
      "candidates": [], "status"}
     {"type": "notice", "text"}
@@ -60,7 +66,8 @@ on (conformance is the gate).
     python3 detect_changes.py <vault> [--json]
 
 Also importable: `scan(vault)` returns the finding objects and the summary counts;
-`likely_rename` (every exact candidate), `edited_candidates`, `edited_rename` (the one
+`likely_rename` (every exact candidate), `vault_candidates` (the vault-wide exact search),
+`edited_candidates`, `edited_rename` (the one
 edited candidate or None), `git_moved`, `resolve`, `nfc`, `is_source_entry`, `scope_root`.
 """
 import _cli
@@ -71,7 +78,7 @@ except ImportError:
     sys.exit(f"PyYAML missing for {sys.executable}: run '{sys.executable} -m pip install --user pyyaml'")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hash_source import content_hash
-from _gen_util import source_path
+from _gen_util import source_path, scope_of
 
 RETIRED = ("deleted", "renamed")
 EDITED_OVERLAP = 0.8
@@ -183,6 +190,26 @@ def likely_rename(missing_id, missing_hash, root, config, indexed=None):
             matches.append(rel)
     same = [m for m in matches if m.rsplit("/", 1)[-1] == base]
     return sorted(same or matches)
+
+
+STRUCTURAL = ("augment_wiki", "augment_memory", "augment_plugin")
+
+
+def vault_candidates(missing_id, missing_hash, root, indexed=None):
+    """Every unindexed file anywhere in the vault carrying `missing_id`'s recorded hash, as
+    sorted NFC ids: the search for a move across scope folders, run when the scope path holds
+    no candidate. The wiki, the memory, the plugin and dot-folders are never sources and are
+    skipped; folders the config ignores or rules out are searched, since a file moved there
+    is not a deletion."""
+    known = {nfc(i) for i in (indexed or ())}
+    out = []
+    for p in _md_files(root):
+        rel = rel_id(p, root)
+        if rel.split("/")[0] in STRUCTURAL or rel in known or rel == nfc(missing_id):
+            continue
+        if _hash(p) == missing_hash:
+            out.append(rel)
+    return sorted(out)
 
 
 def _git(root, *args):
@@ -337,19 +364,24 @@ def _scan(root):
     for e in missing:
         old = nfc(e["id"])
         cands = likely_rename(old, e["hash"], root, config, live)
-        edited, checked = False, True
+        edited, checked, cross = False, True, False
         if not cands:
             cands, have_text = edited_candidates(old, root, config, live)
             edited = bool(cands)
             checked = have_text or state == "full"
+        if not cands:
+            cands = vault_candidates(old, e["hash"], root, live)
+            cross = bool(cands)
         targets.update(cands)
         if len(cands) == 1:
             renames.append({"type": "rename", "old": old, "new": cands[0], "edited": edited,
-                            "git": git_moved(root, old, cands[0]), "candidates": cands})
+                            "git": git_moved(root, old, cands[0]), "candidates": cands,
+                            "cross": cross, "in_scope": scope_of(cands[0], config) == "in"})
         else:
             renames.append({"type": "missing", "old": old, "new": None, "edited": edited,
-                            "git": False, "candidates": cands, "checked": checked})
-            if not checked:
+                            "git": False, "candidates": cands, "checked": checked or cross,
+                            "cross": cross})
+            if not (checked or cross):
                 unchecked.append(old)
     reappeared = []
     for e in retired:
@@ -379,6 +411,12 @@ def text_lines(f):
     if t == "drift":
         return [f"DRIFT  {f['id']}  {f['old']} => {f['new']}"]
     if t == "rename":
+        if f.get("cross"):
+            lines = [f"RENAME (moved out of its scope path)  {f['old']} => {f['new']}"]
+            if not (f["git"] and f["in_scope"]):
+                lines.append(f"NOTICE  {'no git evidence for' if not f['git'] else 'out of scope:'} the move "
+                             f"{f['old']} => {f['new']}: listed for the sweep, not recorded")
+            return lines
         if not f["edited"]:
             return [f"RENAME  {f['old']} => {f['new']}"]
         lines = [f"RENAME (edited)  {f['old']} => {f['new']}"]
@@ -387,7 +425,8 @@ def text_lines(f):
                          "listed for the sweep, not recorded")
         return lines
     if t == "missing":
-        return [f"MISSING  {f['old']}  candidates={len(f['candidates'])}"]
+        return [f"MISSING  {f['old']}  candidates={len(f['candidates'])}"
+                + ("  (outside its scope path)" if f.get("cross") else "")]
     if t == "reappeared":
         return [f"REAPPEARED  {f['old']}"]
     return [f"NOTICE  {f['text']}"]

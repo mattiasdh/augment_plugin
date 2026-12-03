@@ -20,6 +20,10 @@ Dated releases. The semver field in `plugin.json` carries the same date as `year
 
 **A python3 without PyYAML stops with one line, and the queue's Skills section stops flagging memories with nothing to promote.** `_gen_util.py` and `detect_changes.py` now exit naming the interpreter and the `pip install --user pyyaml` to run for it, where they crashed on a bare `ModuleNotFoundError`. The Skills section lists but no longer flags a skill that carries `moved_to:` or whose MEMORY.md holds only `PROMOTED` lines.
 
+Final-review fixes:
+
+- A source moved from one declared folder to another is recorded as a rename when git shows the move and the new folder is in scope; any other vault-wide match is listed for the sweep, and a deletion is recorded only when no exact-hash match exists anywhere in the vault.
+
 ### Release checklist
 
 1. Merge to `main`.

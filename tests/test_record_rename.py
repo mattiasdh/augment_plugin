@@ -666,3 +666,107 @@ def test_repoint_crlf_bom_note_keeps_bytes(tmp_repo_vault):
     got = (v / NOTE_ID).read_bytes()
     want = raw.replace(b'status: "#current"', b'status: "#stale"').replace(b"[[sample-source]]", b"[[renamed-source]]")
     assert got == want
+
+
+# ---- final review I1: a move across scope folders ----
+
+ASSETS = "notes/30-39 Assets/Concepts"
+PRIVATE = "notes/90 Private"
+CROSS_CONFIG = """contract_version: "2026-12-01"
+house_language: en
+author: tester
+scope:
+  ignore:
+    - notes/_inbox
+  rules:
+    - path: "notes/10-19 Practice"
+      in_scope: true
+      default: "#to-process"
+    - path: "notes/30-39 Assets"
+      in_scope: true
+      default: "#to-process"
+    - path: "notes/90 Private"
+      in_scope: false
+"""
+
+
+def cross_vault(v):
+    """The repo vault with a second in-scope folder, an out-of-scope one, and the citing note."""
+    (v / "augment_wiki" / "config.yaml").write_text(CROSS_CONFIG, encoding="utf-8")
+    (v / NOTE_ID).write_text(CITING_NOTE.replace(', "[[other-source]]"', "").replace(
+        "- 2026-11-21, design: another decision. [[other-source]]\n", "").replace(
+        "[[another-concept]]", "[[sample-concept]]").split("\n## See also")[0], encoding="utf-8")
+    for d in (ASSETS, PRIVATE):
+        (v / d).mkdir(parents=True, exist_ok=True)
+        (v / d / ".keep.md").write_text("# Keep\n\nA placeholder outside the ledger.\n", encoding="utf-8")
+    commit(v, "cross-scope layout")
+    return v
+
+
+def queue_text(v):
+    p = v / "augment_wiki" / "verify-queue.md"
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def test_cross_scope_git_move_recorded_as_rename(tmp_repo_vault):
+    v = cross_vault(tmp_repo_vault)
+    new = f"{ASSETS}/sample source moved.md"
+    git(v, "mv", SOURCE_ID, new)
+    commit(v, "move across scope folders")
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert f"RECORDED  RENAME  {SOURCE_ID} => {new}" in out, out
+    assert "DELETED" not in out and "EXCEPTIONAL" not in out
+    assert last(v, SOURCE_ID)["renamed_to"] == new and last(v, new)["status"] == "processed"
+    text = (v / NOTE_ID).read_text(encoding="utf-8")
+    assert 'sources: ["[[sample source moved]]"]' in text and "  Source: [[sample source moved]]" in text
+    assert "small. [[sample source moved]]" in text
+    assert last(v, NOTE_ID)["compiled_from"][0]["source"] == new
+    assert "CONFORMANCE: clean" in out, out
+    assert "Exceptional deletion" not in queue_text(v)
+
+
+def test_cross_scope_without_git_evidence_not_recorded(tmp_repo_vault):
+    v = cross_vault(tmp_repo_vault)
+    new = f"{ASSETS}/sample-source.md"
+    os.rename(v / SOURCE_ID, v / new)                  # moved, nothing committed: git shows no move
+    before = hist_bytes(v)
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert "NOT RECORDED" in out and new in out and f"'{SOURCE_ID}' '=>' '{new}'" in out, out
+    assert "DELETED" not in out and "EXCEPTIONAL" not in out
+    assert hist_bytes(v) == before
+    assert "Exceptional deletion" not in queue_text(v)
+
+
+def test_cross_scope_into_out_of_scope_folder_not_recorded(tmp_repo_vault):
+    v = cross_vault(tmp_repo_vault)
+    new = f"{PRIVATE}/sample-source.md"
+    git(v, "mv", SOURCE_ID, new)
+    commit(v, "move out of scope")
+    before = hist_bytes(v)
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert "NOT RECORDED" in out and "out of scope" in out and new in out, out
+    assert "DELETED" not in out and "EXCEPTIONAL" not in out and "git checkout" not in out
+    assert hist_bytes(v) == before
+    assert "Exceptional deletion" not in queue_text(v)
+
+
+def test_cross_scope_several_matches_not_recorded(tmp_repo_vault):
+    v = cross_vault(tmp_repo_vault)
+    a, b = f"{ASSETS}/copy-a.md", f"{PRIVATE}/copy-b.md"
+    for p in (a, b):
+        (v / p).write_text(REPO_SOURCE_TEXT, encoding="utf-8")
+    (v / SOURCE_ID).unlink()
+    commit(v, "copies elsewhere")
+    before = hist_bytes(v)
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert "NOT RECORDED" in out and a in out and b in out, out
+    assert "DELETED" not in out and "EXCEPTIONAL" not in out
+    assert hist_bytes(v) == before
+
+
+def test_deletion_still_recorded_with_no_vault_wide_match(tmp_repo_vault):
+    v = cross_vault(tmp_repo_vault)
+    git(v, "rm", "-q", SOURCE_ID)
+    commit(v, "delete")
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert f"RECORDED  DELETED  {SOURCE_ID}" in out

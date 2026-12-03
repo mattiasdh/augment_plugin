@@ -50,7 +50,7 @@ def test_detect_json_fields(tmp_repo_vault):
     commit(tmp_repo_vault, "rename")
     objs = objects(tmp_repo_vault)
     assert objs == [{"type": "rename", "old": SOURCE_ID, "new": NEW_ID, "edited": False,
-                     "git": True, "candidates": [NEW_ID]}]
+                     "git": True, "candidates": [NEW_ID], "cross": False, "in_scope": True}]
 
 
 def test_detect_rename_uncommitted_has_no_git_evidence(tmp_repo_vault):
@@ -96,7 +96,7 @@ def test_detect_deleted_has_no_candidate(tmp_repo_vault):
     assert f"MISSING  {SOURCE_ID}  candidates=0" in detect(tmp_repo_vault).splitlines()
     (o,) = objects(tmp_repo_vault)
     assert o == {"type": "missing", "old": SOURCE_ID, "new": None, "edited": False, "git": False,
-                 "candidates": [], "checked": True}
+                 "candidates": [], "checked": True, "cross": False}
 
 
 def test_detect_reappeared(tmp_repo_vault):
@@ -144,3 +144,15 @@ def test_likely_rename_returns_all_candidates(tmp_repo_vault):
     assert detect_changes.likely_rename(SOURCE_ID, h, str(tmp_repo_vault), cfg, {SOURCE_ID}) == [a, b]
     (tmp_repo_vault / b).unlink()
     assert detect_changes.likely_rename(SOURCE_ID, h, str(tmp_repo_vault), cfg, {SOURCE_ID}) == [a]
+
+
+def test_json_cross_scope_candidate(tmp_repo_vault):
+    from test_record_rename import ASSETS, cross_vault
+    v = cross_vault(tmp_repo_vault)
+    new = f"{ASSETS}/sample-source.md"
+    git(v, "mv", SOURCE_ID, new)
+    commit(v, "move across scope folders")
+    objs = [json.loads(l) for l in detect(v, "--json").splitlines()]
+    r = [o for o in objs if o.get("old") == SOURCE_ID][0]
+    assert (r["type"], r["new"], r["cross"], r["git"], r["in_scope"]) == ("rename", new, True, True, True)
+    assert f"RENAME (moved out of its scope path)  {SOURCE_ID} => {new}" in detect(v).splitlines()

@@ -35,12 +35,15 @@ fresh `processed` entry carrying the recorded hash (so changed content shows as 
 the next detect), and the keep mark for PATH dropped from every citing note.
 
 **The nightly path** (`--from-detect`) reads `detect_changes.scan`. With `--auto --run ID`
-it records every exact rename, every edited rename git shows as a move, and every
-missing source with no candidate as a deletion with keep; each line carries `auto: true`
-and the run id, for `undo_run.py` and the sweep's audit. Ambiguous renames (several
-candidates), edited renames without git evidence, sources the edited-rename check could
-not examine (shallow clone) and reappeared paths are listed `NOT RECORDED` and never
-written. Without `--auto` it writes nothing and prints `WOULD RECORD` lines. A deletion
+it records every exact rename, every edited rename git shows as a move, every move across
+scope folders (no candidate under the scope path, one unindexed exact-hash match vault-wide,
+git showing the move, the new path in a folder config declares in scope), and every missing
+source with no exact-hash candidate anywhere in the vault as a deletion with keep; each line
+carries `auto: true` and the run id, for `undo_run.py` and the sweep's audit. Ambiguous
+renames (several candidates), edited renames without git evidence, a vault-wide match git
+does not show or that lies out of scope, sources the edited-rename check could not examine
+(shallow clone) and reappeared paths are listed `NOT RECORDED` and never written; a listed
+single match names the `record_rename.py` command that records it. Without `--auto` it writes nothing and prints `WOULD RECORD` lines. A deletion
 is exceptional when a declared folder or subfolder (one that held two or more sources,
 or a declared rule path) is left with no source, when 5 or more sources are deleted in
 the run, or when a deleted source is cited; it is still recorded, and the signal names
@@ -653,16 +656,26 @@ def from_detect(vault, auto=False, run=None):
             failures += 1
             return [f"REFUSED  {args[0]}: {err}"]
 
+    rr = f"record_rename.py {shlex.quote(os.path.abspath(vault))}"
+
+    def by_hand(old, new):
+        return f"if it is the same file: {rr} {shlex.quote(old)} '=>' {shlex.quote(new)}"
+
     for f in findings:
         t = f["type"]
-        if t == "rename" and (not f["edited"] or f["git"]):
+        if t == "rename" and f.get("cross") and not (f["git"] and f["in_scope"]):
+            why = "moved out of scope" if f["git"] else "moved outside its scope path, no git evidence"
+            out.append(f"NOT RECORDED  {why}  {f['old']} => {f['new']}  ({by_hand(f['old'], f['new'])})")
+        elif t == "rename" and (not f["edited"] or f["git"]):
             label = "RENAME (edited)" if f["edited"] else "RENAME"
             out += (attempt(record_pair, f["old"], f["new"], f["edited"]) if auto
                     else [f"{verb}  {label}  {f['old']} => {f['new']}"])
         elif t == "rename":
-            out.append(f"NOT RECORDED  edited, no git evidence  {f['old']} => {f['new']}")
+            out.append(f"NOT RECORDED  edited, no git evidence  {f['old']} => {f['new']}  "
+                       f"({by_hand(f['old'], f['new'])} --edited)")
         elif t == "missing" and f["candidates"]:
-            out.append(f"NOT RECORDED  ambiguous  {f['old']}  candidates: {'; '.join(f['candidates'])}")
+            out.append(f"NOT RECORDED  ambiguous{', outside its scope path' if f.get('cross') else ''}  "
+                       f"{f['old']}  candidates: {'; '.join(f['candidates'])}")
         elif t == "missing" and not f["checked"]:
             out.append(f"NOT RECORDED  unchecked  {f['old']}  (the edited-rename check was unavailable)")
         elif t == "missing":
