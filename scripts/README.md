@@ -7,7 +7,8 @@ Deterministic implementations, **run and never read into context**. Every one ta
 | Script | What it does |
 |---|---|
 | `check_freshness.py` | Whether the working copy is behind the remote. Exits silently outside a vault, so it is safe as a global hook. `--hook` prints JSON. |
-| `detect_changes.py` | Re-hashes every indexed source against its recorded hash: drift, missing, retired. The staleness detector. |
+| `detect_changes.py` | Re-hashes every indexed source against its recorded hash: drift, renames (old `=>` new, exact or edited, with git evidence), missing with candidate counts, reappeared paths; `--json` for one object per finding. The staleness detector. |
+| `record_rename.py` | Records a source rename (`'OLD' '=>' 'NEW'`), deletion (`--deleted`, keep/rebuild/supersede) or restore (`--restore`) with every citing note's ledger line and citation text; `--from-detect --auto --run ID` is the nightly path, and signals exceptional deletions with their restore command. |
 | `conformance.py` | The wiki-integrity gate. Exit 1 on defects, advisories are non-blocking. Run before every commit. |
 | `hash_source.py` | One file's content hash, printed bare; several files, or `--path`, print `<hash> <path>` per line. The byte rule is exact; never reimplement it. |
 | `self_check.py` | The plugin checks itself: every script parses on the running Python, every script a hook, skill, rule or reference names exists. Takes no vault. Run before a plugin fix is released. |

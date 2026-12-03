@@ -2,10 +2,13 @@
 
 `tmp_vault` is a minimal vault in a temporary directory: a ledger and its index
 holding one source and the one wiki note compiled from it, a minimal config, and
-the note itself. Every name in it is invented; the repository is public, so no
+the note itself. `tmp_repo_vault` is the same vault as a git repository with one
+commit, its source long enough for the edited-rename check and its ledger hashes
+real, so tests that move or delete files get real git evidence. Every name in it is invented; the repository is public, so no
 fixture carries real vault content. Later tests extend what they need from here.
 """
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -73,3 +76,37 @@ def tmp_vault(tmp_path):
     write_jsonl(wiki / "index.jsonl", [SOURCE_ENTRY, NOTE_ENTRY])
     (v / NOTE_ID).write_text(NOTE, encoding="utf-8")
     return v
+
+
+REPO_SOURCE_TEXT = "# Sample source\n\n" + "".join(
+    f"Invented line {n} about the timber frame of the fixture.\n" for n in range(1, 21))
+
+
+def git(cwd, *args):
+    """Run git in `cwd`, failing the test on error; returns stdout."""
+    return subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True,
+                          text=True).stdout
+
+
+def commit(vault, message="change"):
+    """Stage everything in the vault and commit it."""
+    git(vault, "add", "-A")
+    git(vault, "commit", "-q", "-m", message)
+
+
+@pytest.fixture
+def tmp_repo_vault(tmp_vault):
+    from hash_source import content_hash
+    (tmp_vault / SOURCE_ID).write_text(REPO_SOURCE_TEXT, encoding="utf-8")
+    h = content_hash(str(tmp_vault / SOURCE_ID))
+    src = dict(SOURCE_ENTRY, hash=h)
+    note = dict(NOTE_ENTRY, compiled_from=[{"source": SOURCE_ID, "hash": h}])
+    wiki = tmp_vault / "augment_wiki"
+    write_jsonl(wiki / "history.jsonl", [src, note])
+    write_jsonl(wiki / "index.jsonl", [src, note])
+    git(tmp_vault, "init", "-q")
+    git(tmp_vault, "config", "user.email", "t@example.com")
+    git(tmp_vault, "config", "user.name", "t")
+    git(tmp_vault, "config", "commit.gpgsign", "false")
+    commit(tmp_vault, "initial")
+    return tmp_vault

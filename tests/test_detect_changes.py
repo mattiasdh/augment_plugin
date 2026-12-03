@@ -1,0 +1,146 @@
+"""detect_changes: old-first text layout, --json objects, reappeared paths, the shallow notice."""
+import json
+import os
+import subprocess
+import sys
+import unicodedata
+
+from conftest import (NOTE_ID, REPO_SOURCE_TEXT, SCRIPTS, SOURCE_ID, commit, git,
+                      write_jsonl)
+from hash_source import content_hash
+
+NEW_ID = "notes/10-19 Practice/renamed-source.md"
+
+
+def detect(vault, *args):
+    out = subprocess.run([sys.executable, str(SCRIPTS / "detect_changes.py"), str(vault), *args],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def objects(vault):
+    return [json.loads(l) for l in detect(vault, "--json").splitlines() if l.strip()]
+
+
+def append_index(vault, *entries):
+    for name in ("history.jsonl", "index.jsonl"):
+        p = vault / "augment_wiki" / name
+        rows = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+        ids = {e["id"] for e in entries}
+        write_jsonl(p, [r for r in rows if r["id"] not in ids] + list(entries))
+
+
+def source(vault, sid):
+    rows = [json.loads(l) for l in (vault / "augment_wiki" / "index.jsonl").read_text(
+        encoding="utf-8").splitlines() if l.strip()]
+    return next(r for r in rows if r["id"] == sid)
+
+
+def test_detect_text_old_first(tmp_repo_vault):
+    git(tmp_repo_vault, "mv", SOURCE_ID, NEW_ID)
+    commit(tmp_repo_vault, "rename")
+    out = detect(tmp_repo_vault)
+    assert f"RENAME  {SOURCE_ID} => {NEW_ID}" in out.splitlines()
+    assert "LIKELY" not in out and "MISSING" not in out
+
+
+def test_detect_json_fields(tmp_repo_vault):
+    git(tmp_repo_vault, "mv", SOURCE_ID, NEW_ID)
+    commit(tmp_repo_vault, "rename")
+    objs = objects(tmp_repo_vault)
+    assert objs == [{"type": "rename", "old": SOURCE_ID, "new": NEW_ID, "edited": False,
+                     "git": True, "candidates": [NEW_ID]}]
+
+
+def test_detect_rename_uncommitted_has_no_git_evidence(tmp_repo_vault):
+    os.rename(tmp_repo_vault / SOURCE_ID, tmp_repo_vault / NEW_ID)
+    (o,) = objects(tmp_repo_vault)
+    assert (o["type"], o["edited"], o["git"]) == ("rename", False, False)
+
+
+def test_detect_drift_text_and_json(tmp_repo_vault):
+    p = tmp_repo_vault / SOURCE_ID
+    old = content_hash(str(p))
+    p.write_text(REPO_SOURCE_TEXT + "A new invented line.\n", encoding="utf-8")
+    new = content_hash(str(p))
+    assert f"DRIFT  {SOURCE_ID}  {old} => {new}" in detect(tmp_repo_vault).splitlines()
+    assert objects(tmp_repo_vault) == [{"type": "drift", "id": SOURCE_ID, "old": old, "new": new,
+                                        "produced": [NOTE_ID]}]
+
+
+def test_detect_edited_rename(tmp_repo_vault):
+    text = REPO_SOURCE_TEXT.replace("line 3 ", "line three ").replace("line 7 ", "line seven ")
+    git(tmp_repo_vault, "mv", SOURCE_ID, NEW_ID)
+    (tmp_repo_vault / NEW_ID).write_text(text, encoding="utf-8")
+    commit(tmp_repo_vault, "rename and edit")
+    assert f"RENAME (edited)  {SOURCE_ID} => {NEW_ID}" in detect(tmp_repo_vault).splitlines()
+    (o,) = objects(tmp_repo_vault)
+    assert (o["type"], o["edited"], o["git"], o["candidates"]) == ("rename", True, True, [NEW_ID])
+
+
+def test_detect_ambiguous_lists_all_candidates(tmp_repo_vault):
+    a, b = "notes/10-19 Practice/copy-a.md", "notes/10-19 Practice/copy-b.md"
+    for p in (a, b):
+        (tmp_repo_vault / p).write_text(REPO_SOURCE_TEXT, encoding="utf-8")
+    (tmp_repo_vault / SOURCE_ID).unlink()
+    commit(tmp_repo_vault, "split")
+    assert f"MISSING  {SOURCE_ID}  candidates=2" in detect(tmp_repo_vault).splitlines()
+    (o,) = objects(tmp_repo_vault)
+    assert o["type"] == "missing" and o["candidates"] == [a, b] and o["new"] is None
+
+
+def test_detect_deleted_has_no_candidate(tmp_repo_vault):
+    git(tmp_repo_vault, "rm", "-q", SOURCE_ID)
+    commit(tmp_repo_vault, "delete")
+    assert f"MISSING  {SOURCE_ID}  candidates=0" in detect(tmp_repo_vault).splitlines()
+    (o,) = objects(tmp_repo_vault)
+    assert o == {"type": "missing", "old": SOURCE_ID, "new": None, "edited": False, "git": False,
+                 "candidates": [], "checked": True}
+
+
+def test_detect_reappeared(tmp_repo_vault):
+    e = dict(source(tmp_repo_vault, SOURCE_ID), status="deleted", deleted="2026-12-01")
+    append_index(tmp_repo_vault, e)
+    out = detect(tmp_repo_vault)
+    assert f"REAPPEARED  {SOURCE_ID}" in out.splitlines()
+    (o,) = [o for o in objects(tmp_repo_vault) if o["type"] == "reappeared"]
+    assert (o["old"], o["status"], o["new"], o["candidates"]) == (SOURCE_ID, "deleted", None, [])
+
+
+def test_detect_shallow_notice(tmp_repo_vault, tmp_path):
+    text = REPO_SOURCE_TEXT.replace("line 3 ", "line three ").replace("line 7 ", "line seven ")
+    git(tmp_repo_vault, "mv", SOURCE_ID, NEW_ID)
+    (tmp_repo_vault / NEW_ID).write_text(text, encoding="utf-8")
+    commit(tmp_repo_vault, "rename and edit")
+    clone = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", f"file://{tmp_repo_vault}", str(clone))
+    out = detect(clone).splitlines()
+    assert any(l.startswith("NOTICE  ") and "edited-rename check is unavailable" in l for l in out), out
+    (missing,) = [o for o in objects(clone) if o["type"] == "missing"]
+    assert missing["checked"] is False
+
+
+def test_nfd_same_path_is_not_missing(tmp_repo_vault):
+    nfc = "notes/10-19 Practice/Métré.md"
+    os.rename(tmp_repo_vault / SOURCE_ID, tmp_repo_vault / unicodedata.normalize("NFD", nfc))
+    e = dict(source(tmp_repo_vault, SOURCE_ID), id=nfc)
+    append_index(tmp_repo_vault, e)
+    rows = [json.loads(l) for l in (tmp_repo_vault / "augment_wiki" / "index.jsonl").read_text(
+        encoding="utf-8").splitlines()]
+    write_jsonl(tmp_repo_vault / "augment_wiki" / "index.jsonl", [r for r in rows if r["id"] != SOURCE_ID])
+    out = detect(tmp_repo_vault)
+    assert "MISSING" not in out and "RENAME" not in out and "DRIFT" not in out, out
+
+
+def test_likely_rename_returns_all_candidates(tmp_repo_vault):
+    import detect_changes
+    a, b = "notes/10-19 Practice/copy-a.md", "notes/10-19 Practice/copy-b.md"
+    for p in (a, b):
+        (tmp_repo_vault / p).write_text(REPO_SOURCE_TEXT, encoding="utf-8")
+    (tmp_repo_vault / SOURCE_ID).unlink()
+    h = source(tmp_repo_vault, SOURCE_ID)["hash"]
+    cfg = {"scope": {"rules": [{"path": "notes/10-19 Practice"}]}}
+    assert detect_changes.likely_rename(SOURCE_ID, h, str(tmp_repo_vault), cfg, {SOURCE_ID}) == [a, b]
+    (tmp_repo_vault / b).unlink()
+    assert detect_changes.likely_rename(SOURCE_ID, h, str(tmp_repo_vault), cfg, {SOURCE_ID}) == [a]

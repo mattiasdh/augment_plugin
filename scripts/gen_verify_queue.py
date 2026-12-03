@@ -12,7 +12,7 @@ import _cli
 import glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _gen_util import stamp, load_config, scope_of, governing_rule, undecided_folders, display_path, source_path
-from detect_changes import is_source_entry, likely_rename, edited_rename
+from detect_changes import is_source_entry, likely_rename, edited_rename, resolve
 from collections import Counter
 
 ROOT = _cli.vault_arg()
@@ -175,10 +175,10 @@ def main():
     # a 34-source project-folder reorganisation into year subfolders).
     pending_rename_targets = set()
     for e in idx:
-        if is_source_entry(e) and not os.path.exists(source_path(ROOT, e["id"])):
+        if is_source_entry(e) and resolve(ROOT, e["id"]) is None:
             known = {x["id"] for x in idx}
-            t = (likely_rename(e["id"], e["hash"], ROOT, cfg, known)
-                 or edited_rename(e["id"], ROOT, cfg, known))
+            exact = likely_rename(e["id"], e["hash"], ROOT, cfg, known)   # every candidate
+            t = exact[0] if len(exact) == 1 else edited_rename(e["id"], ROOT, cfg, known)
             if t:
                 pending_rename_targets.add(t)
     backlog_rows = []

@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""Record source renames, deletions and restores, with every citation they touch.
+
+Most moves, renames and deletions happen in Obsidian, outside Claude, so the nightly
+cycle is where they are first seen and recorded. This is the one command that records
+them; nothing hand-writes these ledger lines.
+
+**A rename** (`OLD => NEW`) appends, through `ledger.py`, in one all-or-nothing write:
+the old entry `renamed` with `renamed_to` and the date; the new entry with the old kind,
+processed date and produced list, and the old hash; and every citing wiki note's entry
+(the union of the index's `compiled_from` citations and the source's `produced`) with
+`compiled_from` repointed, keeping the hash it was compiled from. Where the basename
+changed, the citation text in each citing note is rewritten too, in three places only:
+the frontmatter `sources:` entry, `Source: [[...]]` lines under `## Links`, and wikilinks
+in `## Decisions`. Exact targets only: `[[old|L]]` and `[[old#H]]` keep their label and
+heading, `[[old-other]]` is left alone, an occurrence Obsidian already updated is skipped,
+and line endings and a BOM are kept. The count rewritten is named on the note's ledger
+line, which is written before the note, so every edit is audited and revertible.
+A file whose content changed in the move is refused unless `--edited` (or `--from-detect`
+recognising it): then the new hash is recorded and the citing notes are marked `#stale`
+with a `stale_reason` naming the rename, for the cycle's rebuild phase.
+
+**A deletion** (`--deleted OLD`) records the entry `deleted` with the date, and the choice
+for its citing notes: `--keep` (default; the nightly path) keeps the citation as a record
+of what was read, adding OLD to the note's `keep_citation` list, which accumulates and is
+carried from line to line; `--rebuild` marks them `#stale` to be rebuilt without it;
+`--supersede` flags them (`#flagged`, a `flag_log` entry naming the source) for the
+person to supersede. A file still on disk is refused.
+
+**A restore** (`--restore PATH`) re-activates a deleted path that is back on disk: a
+fresh `processed` entry carrying the recorded hash (so changed content shows as drift at
+the next detect), and the keep mark for PATH dropped from every citing note.
+
+**The nightly path** (`--from-detect`) reads `detect_changes.scan`. With `--auto --run ID`
+it records every exact rename, every edited rename git shows as a move, and every
+missing source with no candidate as a deletion with keep; each line carries `auto: true`
+and the run id, for `undo_run.py` and the sweep's audit. Ambiguous renames (several
+candidates), edited renames without git evidence, sources the edited-rename check could
+not examine (shallow clone) and reappeared paths are listed `NOT RECORDED` and never
+written. Without `--auto` it writes nothing and prints `WOULD RECORD` lines. A deletion
+is exceptional when a declared folder or subfolder (one that held two or more sources,
+or a declared rule path) is left with no source, when 5 or more sources are deleted in
+the run, or when a deleted source is cited; it is still recorded, and the signal names
+the deleting commit and the `git checkout <commit>^ -- <paths>` line that brings the
+files back (`signal_lines`).
+
+Idempotent: a rename, deletion or restore already recorded is reported `already
+recorded` and nothing is written. After any write the command runs compaction,
+`sync_source_state.sync` and conformance, and prints their results (`--no-post` skips
+them). Paths are compared and written in Unicode NFC. Freshness is the caller's job.
+
+    python3 record_rename.py <vault> 'OLD' '=>' 'NEW' [--edited] [--auto --run ID]
+    python3 record_rename.py <vault> 'OLD => NEW' [--edited]
+    python3 record_rename.py <vault> --deleted OLD [--keep|--rebuild|--supersede]
+    python3 record_rename.py <vault> --restore PATH
+    python3 record_rename.py <vault> --from-detect [--auto --run ID]
+
+Quote the arrow: an unquoted `=>` is read by the shell as `=` and a redirection that
+empties NEW; the script refuses a bare `=` and says so. Exit 0 when everything asked was
+recorded or already was, 1 when something was refused (nothing written for it), 2 on a
+usage error.
+
+Importable: `find_citing(index, source_id)`, `rewrite_citations(note_path, old_base,
+new_base)`, `rewrite_text(text, old_base, new_base)`, `exceptional(deleted_ids, index,
+config)`, `signal_lines(reasons, commit, paths)`, `record_pair`, `record_deletion`,
+`record_restore`, `from_detect`.
+"""
+import _cli
+import datetime, os, re, shlex, subprocess, sys
+_cli.help_guard()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger
+import detect_changes as dc
+from detect_changes import nfc, resolve, RETIRED
+from hash_source import content_hash
+from _gen_util import load_config
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BULK = 5                 # deletions in one run that make it exceptional
+CHOICES = ("keep", "rebuild", "supersede")
+
+
+class Refused(Exception):
+    """A request refused before anything was written."""
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def clean(path):
+    """A path argument as an id: NFC, slash-separated, without a leading `./`."""
+    p = nfc(path.strip()).replace(os.sep, "/")
+    return p[2:] if p.startswith("./") else p
+
+
+def base(id_):
+    """The wikilink target a source id is cited by: its basename without `.md`."""
+    b = id_.rsplit("/", 1)[-1]
+    return b[:-3] if b.endswith(".md") else b
+
+
+def current_state(vault):
+    """{NFC id: last entry}, from the index, history and history.pending/, later wins."""
+    paths = [os.path.join(vault, ledger.INDEX), os.path.join(vault, ledger.HISTORY)]
+    pending = os.path.join(vault, ledger.PENDING)
+    if os.path.isdir(pending):
+        paths += [os.path.join(pending, f) for f in sorted(os.listdir(pending)) if f.endswith(".jsonl")]
+    out = {}
+    for p in paths:
+        for _, e in ledger._jsonl(p):
+            if isinstance(e, dict) and isinstance(e.get("id"), str):
+                out[nfc(e["id"])] = e
+    return out
+
+
+def find_citing(index, source_id):
+    """Sorted wiki ids citing a source: `compiled_from` citations plus the source's `produced`."""
+    sid = nfc(source_id)
+    out = set()
+    for k, e in index.items():
+        k = nfc(k)
+        if k == sid:
+            out.update(nfc(p) for p in e.get("produced") or [] if isinstance(p, str))
+        elif k.startswith("augment_wiki/"):
+            for c in e.get("compiled_from") or []:
+                if isinstance(c, dict) and nfc(str(c.get("source", ""))) == sid:
+                    out.add(k)
+    return sorted(p for p in out if p.startswith("augment_wiki/"))
+
+
+# ---- citation text ----
+
+LINK = re.compile(r"\[\[([^\]|#]*)((?:#[^\]|]*)?)((?:\|[^\]]*)?)\]\]")
+QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'')
+
+
+def _swap(line, old, new):
+    """(line, n): wikilinks whose target is exactly `old` pointed at `new`, label and heading kept."""
+    n = [0]
+
+    def rep(m):
+        if nfc(m.group(1).strip()) != nfc(old):
+            return m.group(0)
+        n[0] += 1
+        return f"[[{new}{m.group(2)}{m.group(3)}]]"
+    return LINK.sub(rep, line), n[0]
+
+
+def _target(item):
+    m = LINK.search(item)
+    return nfc(m.group(1).strip()) if m else item
+
+
+def _dedupe_flow(line):
+    """A flow-list `sources:` line with a repeated link target dropped, else unchanged."""
+    body = line.rstrip("\r\n")
+    eol = line[len(body):]
+    m = re.fullmatch(r"(sources:\s*\[)(.*)(\]\s*)", body)
+    if not m or not re.fullmatch(r"[\s,]*", QUOTED.sub("", m.group(2))):
+        return line
+    items, seen = [], set()
+    for it in QUOTED.findall(m.group(2)):
+        if _target(it) not in seen:
+            seen.add(_target(it))
+            items.append(it)
+    if len(items) == len(QUOTED.findall(m.group(2))):
+        return line
+    return m.group(1) + ", ".join(items) + m.group(3) + eol
+
+
+def rewrite_text(text, old_base, new_base):
+    """(text, n): the citation text of one note pointed from `old_base` to `new_base`.
+
+    Edits only the frontmatter `sources:` value (flow or block list; a duplicate the
+    rewrite creates is dropped), `Source:` lines under `## Links`, and wikilinks under
+    `## Decisions`. Everything else, line endings included, is kept byte for byte."""
+    lines = text.splitlines(keepends=True)
+    total = 0
+    i = 0
+    if lines and lines[0].rstrip("\r\n") == "---":
+        end = next((j for j in range(1, len(lines)) if lines[j].rstrip("\r\n") == "---"), None)
+        if end is not None:
+            for j in range(1, end):
+                if not lines[j].startswith("sources:"):
+                    continue
+                if lines[j][len("sources:"):].strip():
+                    lines[j], n = _swap(lines[j], old_base, new_base)
+                    if n:
+                        lines[j] = _dedupe_flow(lines[j])
+                    total += n
+                else:
+                    k, seen, drop = j + 1, set(), []
+                    while k < end and re.match(r"\s+-", lines[k]):
+                        lines[k], n = _swap(lines[k], old_base, new_base)
+                        total += n
+                        if _target(lines[k]) in seen and n:
+                            drop.append(k)
+                        seen.add(_target(lines[k]))
+                        k += 1
+                    for k in reversed(drop):
+                        del lines[k]
+                        end -= 1
+                break
+            i = end + 1
+    section = None
+    for j in range(i, len(lines)):
+        m = re.match(r"(#{1,2})\s+(.*?)\s*$", lines[j])
+        if m:
+            section = m.group(2) if m.group(1) == "##" else None
+            continue
+        if (section == "Links" and re.match(r"\s*Source:", lines[j])) or section == "Decisions":
+            lines[j], n = _swap(lines[j], old_base, new_base)
+            total += n
+    return "".join(lines), total
+
+
+def _rewrite_bytes(raw, old_base, new_base):
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text, n = rewrite_text(raw[3 if bom else 0:].decode("utf-8"), old_base, new_base)
+    return (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"), n
+
+
+def rewrite_citations(note_path, old_base, new_base):
+    """Rewrite one note's citation text in place (see `rewrite_text`); occurrences changed."""
+    with open(note_path, "rb") as f:
+        raw = f.read()
+    out, n = _rewrite_bytes(raw, old_base, new_base)
+    if n and out != raw:
+        with open(note_path, "wb") as f:
+            f.write(out)
+    return n
+
+
+# ---- recording ----
+
+def _mark(entry, auto, run):
+    if auto:
+        entry["auto"] = True
+    if run:
+        entry["run"] = run
+    return entry
+
+
+def _source(state, sid):
+    e = state.get(sid)
+    if e is None or sid.startswith("augment_wiki/"):
+        raise Refused(f"{sid} has no source entry in the ledger")
+    return e
+
+
+def _citing(vault, state, sid):
+    """Citing wiki ids that exist (an entry or a file), and those skipped."""
+    ids = find_citing(state, sid)
+    live = [w for w in ids if w in state or os.path.exists(os.path.join(vault, w))]
+    return live, [w for w in ids if w not in live]
+
+
+def _write(vault, entries, files):
+    """Append the entries (all or nothing), then write the note files."""
+    ledger.append(vault, entries)
+    for path, data in files:
+        with open(path, "wb") as f:
+            f.write(data)
+
+
+def record_pair(vault, old, new, edited=False, auto=False, run=None):
+    """Record one rename; returns the lines to print. Raises Refused, ledger.LedgerError."""
+    old, new = clean(old), clean(new)
+    state = current_state(vault)
+    o = _source(state, old)
+    ne = state.get(new)
+    if o.get("status") == "renamed":
+        if nfc(str(o.get("renamed_to", ""))) == new and ne and ne.get("status") not in RETIRED:
+            return [f"already recorded: {old} => {new}"]
+        raise Refused(f"{old} is already recorded as renamed to {o.get('renamed_to')}")
+    if o.get("status") not in ("processed", "deleted"):
+        raise Refused(f"{old} has status {o.get('status')!r}; only a processed or deleted source is renamed")
+    if resolve(vault, old):
+        raise Refused(f"{old} still exists on disk; a rename leaves no file at the old path")
+    np = resolve(vault, new)
+    if not np:
+        raise Refused(f"{new} is not on disk")
+    if ne and ne.get("status") not in RETIRED:
+        raise Refused(f"{new} is already a live source in the ledger")
+    h = content_hash(np)
+    changed = h != o.get("hash")
+    if changed and not edited:
+        raise Refused(f"{new} hashes {h}, not the recorded {o.get('hash')}: its content changed in the "
+                      "move; pass --edited to record the new hash and mark the citing notes #stale")
+    d = today()
+    label = "RENAME (edited)" if changed else "RENAME"
+    produced = list(o.get("produced") or [])
+    old_e = ledger.source_entry(old, o.get("kind"), o.get("hash"), "renamed", o.get("processed"), produced,
+                                note=f"renamed to {new} ({d}, record_rename.py)", renamed_to=new)
+    old_e["renamed"] = d
+    new_e = ledger.source_entry(new, o.get("kind"), h, "processed", o.get("processed"), produced,
+                                note=f"renamed from {old} ({d}, record_rename.py)"
+                                + (f"; edited in the move, hash {o.get('hash')} -> {h}" if changed else ""))
+    entries = [_mark(old_e, auto, run), _mark(new_e, auto, run)]
+    files, out = [], [f"RECORDED  {label}  {old} => {new}"]
+    ob, nb = base(old), base(new)
+    citing, skipped = _citing(vault, state, old)
+    for w in citing:
+        cur = ledger.current_entry(vault, w) or {}
+        cf = [dict(c, source=new) if isinstance(c, dict) and nfc(str(c.get("source", ""))) == old else c
+              for c in cur.get("compiled_from") or []]
+        n, path = 0, os.path.join(vault, w)
+        if ob != nb and os.path.exists(path):
+            with open(path, "rb") as f:
+                raw = f.read()
+            data, n = _rewrite_bytes(raw, ob, nb)
+            if n:
+                files.append((path, data))
+        keep = [k for k in cur.get("keep_citation") or [] if nfc(k) != old]
+        over = {"compiled_from": cf, "keep_citation": keep or None}
+        if changed:
+            over.update(status="#stale", stale_reason=f"source renamed and edited {d}: {old} => {new}, "
+                                                      f"hash {o.get('hash')} -> {h}. Rebuild queued.")
+        note = f"citation repointed: {old} => {new}" + (
+            f"; {n} citation occurrence(s) rewritten in the note text" if n else "")
+        entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
+        out.append(f"  repointed {w} (text: {n})" + ("  marked #stale" if changed else ""))
+    out += [f"  skipped {w}: cited, but no ledger entry and no file" for w in skipped]
+    _write(vault, entries, files)
+    return out
+
+
+def record_deletion(vault, old, choice="keep", auto=False, run=None):
+    """Record one deletion with the choice for its citing notes; returns the lines to print."""
+    if choice not in CHOICES:
+        raise Refused(f"unknown choice {choice!r}; one of {CHOICES}")
+    old = clean(old)
+    state = current_state(vault)
+    o = _source(state, old)
+    if o.get("status") == "deleted":
+        return [f"already recorded: {old} deleted"]
+    if o.get("status") == "renamed":
+        raise Refused(f"{old} is recorded as renamed to {o.get('renamed_to')}, not deleted")
+    if o.get("status") != "processed":
+        raise Refused(f"{old} has status {o.get('status')!r}; only a processed source is recorded deleted")
+    if resolve(vault, old):
+        raise Refused(f"{old} still exists on disk")
+    d = today()
+    e = ledger.source_entry(old, o.get("kind"), o.get("hash"), "deleted", o.get("processed"),
+                            list(o.get("produced") or []), note=f"deleted ({d}); citing notes: {choice}")
+    e["deleted"] = d
+    entries = [_mark(e, auto, run)]
+    citing, skipped = _citing(vault, state, old)
+    out = [f"RECORDED  DELETED  {old}  ({choice}: {len(citing)} citing note(s))"]
+    for w in citing:
+        cur = ledger.current_entry(vault, w) or {}
+        if choice == "keep":
+            over = {"keep_citation": sorted({nfc(k) for k in cur.get("keep_citation") or []} | {old})}
+            note = f"source {old} deleted; citation kept as a record of what was read"
+        elif choice == "rebuild":
+            over = {"status": "#stale", "stale_reason": f"source deleted {d}: {old}; rebuild without it."}
+            note = f"source {old} deleted; marked #stale to rebuild without it"
+        else:
+            log = list(cur.get("flag_log") or []) + [{"date": d, "fault": "source-deleted", "source": old,
+                                                      "action": "supersede"}]
+            over = {"status": "#flagged", "flags": int(cur.get("flags") or 0) + 1, "flag_log": log}
+            note = f"source {old} deleted; flagged for supersession"
+        entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
+        out.append(f"  {choice} {w}")
+    out += [f"  skipped {w}: cited, but no ledger entry and no file" for w in skipped]
+    _write(vault, entries, [])
+    return out
+
+
+def record_restore(vault, path, auto=False, run=None):
+    """Re-activate a deleted path that is back on disk; returns the lines to print."""
+    path = clean(path)
+    state = current_state(vault)
+    o = _source(state, path)
+    if o.get("status") == "processed":
+        return [f"already recorded: {path} is a live source"]
+    if o.get("status") == "renamed":
+        raise Refused(f"{path} is recorded as renamed to {o.get('renamed_to')}; record a move back "
+                      f"with record_rename.py <vault> 'NEW' '=>' '{path}'")
+    if o.get("status") != "deleted":
+        raise Refused(f"{path} has status {o.get('status')!r}; only a deleted source is restored")
+    fp = resolve(vault, path)
+    if not fp:
+        raise Refused(f"{path} is not on disk; restore the file first (see the deletion signal)")
+    d = today()
+    e = ledger.source_entry(path, o.get("kind"), o.get("hash"), "processed", o.get("processed"),
+                            list(o.get("produced") or []), note=f"restored ({d}): the deleted path is back on disk")
+    entries = [_mark(e, auto, run)]
+    out = [f"RECORDED  RESTORED  {path}"]
+    if content_hash(fp) != o.get("hash"):
+        out.append("  its content differs from the recorded hash; the next detect reports it as drift")
+    for w in find_citing(state, path):
+        cur = ledger.current_entry(vault, w)
+        keep = [k for k in (cur or {}).get("keep_citation") or [] if nfc(k) != path]
+        if cur and len(keep) != len(cur.get("keep_citation") or []):
+            entries.append(ledger.wiki_entry(vault, w, f"source {path} restored; keep mark dropped",
+                                             auto, run, keep_citation=keep or None))
+            out.append(f"  keep mark dropped from {w}")
+    _write(vault, entries, [])
+    return out
+
+
+# ---- exceptional deletions ----
+
+def exceptional(deleted_ids, index, config):
+    """Why a run's deletions are exceptional, as sentences; [] when they are not.
+
+    A declared folder or subfolder left with no source (one that held two or more, or a
+    declared rule path), 5 or more deletions, or a deleted source that wiki notes cite.
+    `index` is the state before the deletions are recorded, or after: the deleted ids
+    count as gone either way."""
+    dels = sorted({nfc(i) for i in deleted_ids})
+    if not dels:
+        return []
+    reasons = []
+    if len(dels) >= BULK:
+        reasons.append(f"{len(dels)} sources deleted in one run ({BULK} or more)")
+    sources = {nfc(k): e for k, e in index.items() if not nfc(k).startswith("augment_wiki/")
+               and isinstance(e, dict) and e.get("hash")}
+    live = [k for k, e in sources.items() if e.get("status") not in RETIRED and k not in dels]
+    held = live + dels
+    rules = {nfc(str(r.get("path", ""))) for r in ((config or {}).get("scope") or {}).get("rules", [])}
+    folders = set()
+    for d in dels:
+        top, parts = dc.scope_root(d, config), d.split("/")[:-1]
+        for k in range(len(parts), 0, -1):
+            f = "/".join(parts[:k])
+            if not (f == top or f.startswith(top + "/")):
+                break
+            folders.add(f)
+    emptied = [f for f in sorted(folders) if not any(x.startswith(f + "/") for x in live)
+               and (f in rules or sum(1 for x in held if x.startswith(f + "/")) >= 2)]
+    for f in emptied:
+        if not any(f.startswith(g + "/") for g in emptied):
+            n = sum(1 for x in dels if x.startswith(f + "/"))
+            reasons.append(f"folder {f} has no remaining source ({n} deleted)")
+    for d in dels:
+        c = find_citing(index, d)
+        if c:
+            reasons.append(f"{d} is cited by {len(c)} wiki note(s): {', '.join(c)}")
+    return reasons
+
+
+def signal_lines(reasons, commit, paths):
+    """The exceptional-deletion signal: each reason, the deleting commit, the restore line.
+
+    `commit` None means the deletion is not committed yet, so HEAD still holds the files.
+    With no reasons, only the commit and restore lines (a second commit's group)."""
+    qp = " ".join(shlex.quote(p) for p in paths)
+    lines = [f"EXCEPTIONAL DELETION  {r}" for r in reasons]
+    if commit:
+        lines += [f"  deleted in commit {commit}", f"  restore: git checkout {commit}^ -- {qp}"]
+    else:
+        lines += ["  deletion not committed yet", f"  restore: git checkout HEAD -- {qp}"]
+    return lines + ["  then record_rename.py <vault> --restore PATH for each restored path"]
+
+
+def deleting_commit(vault, path):
+    """The short hash of the commit that deleted `path`, or None."""
+    code, out = dc._git(vault, "log", "--diff-filter=D", "-1", "--format=%h", "--", path)
+    return out.strip() or None if code == 0 else None
+
+
+# ---- the nightly path ----
+
+def from_detect(vault, auto=False, run=None):
+    """(lines, failures): record (with `auto`) or list what detect_changes found."""
+    findings, _ = dc.scan(vault)
+    state0 = current_state(vault)
+    out, failures, deletions = [], 0, []
+    verb = "RECORDED" if auto else "WOULD RECORD"
+
+    def attempt(fn, *args):
+        nonlocal failures
+        try:
+            return fn(vault, *args, auto=auto, run=run)
+        except (Refused, ledger.LedgerError) as err:
+            failures += 1
+            return [f"REFUSED  {args[0]}: {err}"]
+
+    for f in findings:
+        t = f["type"]
+        if t == "rename" and (not f["edited"] or f["git"]):
+            label = "RENAME (edited)" if f["edited"] else "RENAME"
+            out += (attempt(record_pair, f["old"], f["new"], f["edited"]) if auto
+                    else [f"{verb}  {label}  {f['old']} => {f['new']}"])
+        elif t == "rename":
+            out.append(f"NOT RECORDED  edited, no git evidence  {f['old']} => {f['new']}")
+        elif t == "missing" and f["candidates"]:
+            out.append(f"NOT RECORDED  ambiguous  {f['old']}  candidates: {'; '.join(f['candidates'])}")
+        elif t == "missing" and not f["checked"]:
+            out.append(f"NOT RECORDED  unchecked  {f['old']}  (the edited-rename check was unavailable)")
+        elif t == "missing":
+            deletions.append(f["old"])
+            out += (attempt(record_deletion, f["old"], "keep") if auto
+                    else [f"{verb}  DELETED  {f['old']}  (keep)"])
+        elif t == "reappeared":
+            out.append(f"NOT RECORDED  reappeared  {f['old']}  (was {f['status']}; "
+                       "record_rename.py <vault> --restore PATH re-activates it)")
+        elif t == "notice":
+            out.append(f"NOTICE  {f['text']}")
+    reasons = exceptional(deletions, state0, load_config(vault))
+    if reasons:
+        groups = {}
+        for p in deletions:
+            groups.setdefault(deleting_commit(vault, p), []).append(p)
+        for n, (c, paths) in enumerate(groups.items()):
+            out += signal_lines(reasons if n == 0 else [], c, paths)
+    return out, failures
+
+
+def post(vault):
+    """Compaction, source state and conformance after a write; the lines to print."""
+    import sync_source_state
+    out = []
+    r = subprocess.run([sys.executable, os.path.join(HERE, "compact_index.py"), vault],
+                       capture_output=True, text=True)
+    out += [l for l in (r.stdout + r.stderr).splitlines() if l.strip()]
+    if r.returncode != 0:
+        return out + ["compaction failed: source state and conformance not run"]
+    w, u = sync_source_state.sync(vault)
+    out.append(f"state: {w} written, {u} unchanged")
+    out += [f"  REFUSED, write would move the content hash: {i}" for i in sync_source_state.sync.refused]
+    r = subprocess.run([sys.executable, os.path.join(HERE, "conformance.py"), vault],
+                       capture_output=True, text=True)
+    lines = r.stdout.splitlines()
+    start = next((i for i, l in enumerate(lines) if l.startswith("CONFORMANCE")), len(lines))
+    return out + (lines[start:] or [f"conformance exited {r.returncode}: {r.stderr.strip()[-300:]}"])
+
+
+def usage(msg):
+    print(f"record_rename.py: {msg}. Try --help.", file=sys.stderr)
+    sys.exit(2)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0].startswith("-"):
+        usage("the first argument is the vault path")
+    vault, rest = args[0], args[1:]
+    opts = {"edited": False, "auto": False, "from-detect": False, "no-post": False}
+    choice, run, deleted, restore, pos = None, None, None, None, []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a.startswith("--") and a[2:] in opts:
+            opts[a[2:]] = True
+        elif a in ("--keep", "--rebuild", "--supersede"):
+            if choice and choice != a[2:]:
+                usage("give one of --keep, --rebuild, --supersede")
+            choice = a[2:]
+        elif a in ("--run", "--deleted", "--restore"):
+            if i + 1 >= len(rest):
+                usage(f"{a} needs a value")
+            i += 1
+            run, deleted, restore = ((rest[i], deleted, restore) if a == "--run" else
+                                     (run, rest[i], restore) if a == "--deleted" else (run, deleted, rest[i]))
+        elif a.startswith("--"):
+            usage(f"unknown option {a!r}")
+        else:
+            pos.append(a)
+        i += 1
+    if "=" in pos or (pos and pos[-1].endswith(" =")):
+        usage("the arrow reached the script as '=': the shell read an unquoted '=>' as '=' and a "
+              "redirection, which has emptied the NEW file. Restore it (git checkout -- NEW) and quote "
+              "the arrow: 'OLD' '=>' 'NEW'")
+    if opts["auto"] and not run:
+        usage("--auto needs --run ID, the run its lines are grouped under")
+    if len(pos) == 1 and " => " in pos[0]:
+        pos = [pos[0].split(" => ", 1)[0], "=>", pos[0].split(" => ", 1)[1]]
+    modes = [bool(pos), deleted is not None, restore is not None, opts["from-detect"]]
+    if sum(modes) != 1:
+        usage("give exactly one of: OLD => NEW, --deleted OLD, --restore PATH, --from-detect")
+    if pos and (len(pos) != 3 or pos[1] != "=>"):
+        usage("a rename is given as 'OLD' '=>' 'NEW'")
+    if choice and deleted is None:
+        usage("--keep, --rebuild and --supersede go with --deleted")
+    auto = opts["auto"]
+    failures, wrote = 0, False
+    try:
+        if opts["from-detect"]:
+            lines, failures = from_detect(vault, auto, run)
+            wrote = auto and any(l.startswith("RECORDED") for l in lines)
+        elif pos:
+            lines = record_pair(vault, pos[0], pos[2], opts["edited"], auto, run)
+        elif deleted is not None:
+            lines = record_deletion(vault, deleted, choice or "keep", auto, run)
+        else:
+            lines = record_restore(vault, restore, auto, run)
+        if not opts["from-detect"]:
+            wrote = lines[0].startswith("RECORDED")
+    except (Refused, ledger.LedgerError) as err:
+        print(f"REFUSED  {err}")
+        sys.exit(1)
+    for line in lines:
+        print(line)
+    if wrote and not opts["no-post"]:
+        for line in post(vault):
+            print(line)
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == "__main__":
+    main()

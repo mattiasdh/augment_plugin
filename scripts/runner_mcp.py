@@ -177,7 +177,7 @@ TOOLS = [
     {"name": "run_script",
      "description": "Run one of the augment plugin's pinned scripts against the vault (cwd is the vault, so pass the vault as \".\"). The Tier 2 equivalent of `python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/<script>.py\" <args>` in the skills. Returns the exit code and output.",
      "inputSchema": {"type": "object",
-                     "properties": {"script": {"type": "string", "description": "Script name without .py, e.g. check_freshness, detect_changes, compact_index, sync_source_state, conformance, gen_hubs, source_write."},
+                     "properties": {"script": {"type": "string", "description": "Script name without .py, e.g. check_freshness, detect_changes, record_rename, compact_index, sync_source_state, conformance, gen_hubs, source_write."},
                                     "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments, vault first as \".\", e.g. [\".\"] or [\".\", \"set\", \"notes/x.md\", \"augment\", \"#processed #linked\"]."}},
                      "required": ["script"]},
      "fn": tool_run_script},

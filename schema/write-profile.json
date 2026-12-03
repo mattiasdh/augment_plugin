@@ -43,7 +43,7 @@
       }
     },
     "wiki": {
-      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind. `aliases` (alias writes only) is the list the write left on the note, and `prev` the list it replaced; undo compares `aliases` with the note, never the note prose.",
+      "description": "A compiled wiki note. Tension, theme and hub notes carry no kind. `aliases` (alias writes only) is the list the write left on the note, and `prev` the list it replaced; undo compares `aliases` with the note, never the note prose. `keep_citation` is state, carried from line to line: the deleted sources whose citation the note keeps as a record of what was read (record_rename.py --deleted --keep adds one, --restore drops it).",
       "open": false,
       "required": {
         "id": "text",
@@ -66,7 +66,8 @@
         "corrects": "string",
         "prev": "string[]",
         "aliases": "string[]",
-        "retired": "true"
+        "retired": "true",
+        "keep_citation": "string[]"
       },
       "enums": {
         "type": ["concept", "entity", "theme", "tension", "hub"],
@@ -75,7 +76,8 @@
       },
       "patterns": {
         "id": "^augment_wiki/.+\\.md$",
-        "run": "^[a-z]+(-[a-z]+)*-\\d{4}-\\d{2}-\\d{2}([a-z]|-[a-z0-9-]+)?$"
+        "run": "^[a-z]+(-[a-z]+)*-\\d{4}-\\d{2}-\\d{2}([a-z]|-[a-z0-9-]+)?$",
+        "keep_citation": "^(?!augment_wiki/|/).+\\.md$"
       },
       "when": [
         {"if": {"type": ["concept", "entity"]}, "required": ["kind"]}
