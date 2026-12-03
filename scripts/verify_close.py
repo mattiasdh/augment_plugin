@@ -10,32 +10,38 @@ no marker, never half a close:
  1. Freshness (`check_freshness.py`). Behind the remote: refuse, pull first. A fetch that
     fails (no remote, offline) cannot confirm the clone is current: refuse too, unless
     `--no-push` says the close stays local.
- 2. Compaction, `sync_source_state`, the generated views (sources, timeline, relations,
-    theme bodies, hubs, the verify-queue header, search.json; a queue header whose only change
-    is its `Last regenerated:` time is put back, so a sweep that wrote nothing stays clean) and conformance. These are
-    the same regeneration any session may run, and they come BEFORE the marker, so a
-    refusal never leaves a marker for a close that did not happen. A conformance defect, a
-    refused source-state write or a generator that fails stops here, exit 1, nothing
-    committed. A defect the person has seen and decided to carry is passed as
-    `--accept-defect TEXT`: TEXT matches a defect line by substring (whatever follows a
-    ` -- ` is the reason and is not matched), and every accepted text that matched is
-    recorded on the marker as `accepted_defects`. An accept that matched no defect is
-    reported and not recorded.
+ 2. Compaction, `sync_source_state`, the generated views (sources, timeline, theme bodies,
+    hubs, the verify-queue header, search.json) and conformance. `gen_relations.py` is not
+    run: its candidate lanes are the nightly cycle's, and redrawing them turned sweeps that
+    wrote nothing into commits. A queue header whose only change is its `Last regenerated:`
+    time is put back. These steps come BEFORE the marker, so a refusal never leaves a marker
+    for a close that did not happen. A conformance defect, a refused source-state write or a
+    generator that fails stops here, exit 1, nothing committed. A defect the person has seen
+    and decided to carry is passed as `--accept-defect '<substring of the defect> -- <reason>'`
+    (the reason is required, else exit 2). Each defect line an accept matched is recorded on
+    the marker as `accepted_defects: [{"defect": <line>, "reason": <reason>}]`. An accept that
+    matched no defect is reported and not recorded.
  3. `verify_queue.py archive`: resolved queue items leave the live queue for the archive.
- 4. A tree with nothing changed after steps 2 and 3 commits nothing: exit 0, "nothing to
-    commit", no marker.
+ 4. The set to stage is computed now (see 6). When it is empty the sweep wrote nothing the
+    plugin owns: exit 0, "nothing to commit", no marker, no commit.
  5. The `verify_run` marker (`ledger.run_marker` + `ledger.append`: id `verify-run-<date>`,
     `ran`, `summary`, `accepted_defects` if any), then compaction again and one more run of the
     verify-queue header generator, which reads the latest marker.
- 6. Commit `VERIFY YYYY-MM-DD: <summary>`, a blank line, then the trailer lines. Stages the
-    tracked changes (frontmatter edits in `notes/`, the ledger, the views) and new files under
-    `augment_wiki/`; it never stages anything else, and refuses to commit when
-    `augment_wiki/.ledger.lock` or any other `*.lock` would be part of it.
+ 6. Commit `VERIFY YYYY-MM-DD: <summary>`, a blank line, then the trailer lines. The close
+    refuses to start when the index already holds staged paths. It stages every change under
+    `augment_wiki/` (tracked or new); under `notes/` only a tracked note whose change is
+    frontmatter alone (same `hash_source` content hash as in HEAD), while a note with its body
+    edited is printed `left for you: <path> (body edited)` and never staged; a new note, and
+    anything outside those two trees (`.obsidian/`, say), is never staged. The staged paths are
+    printed and exactly that set is committed. It refuses when `augment_wiki/.ledger.lock` or
+    any other `*.lock` would be part of it.
  7. Push `HEAD` to `origin <branch>` (default `main`, the vault's rule; a session pinned to
     another branch passes it). A rejected push fetches that branch, merges it with
     `git merge --no-edit FETCH_HEAD` (never a rebase, never a force) and tries again, up to 4
     pushes in all. A merge conflict stops with exit 1 and leaves the merge for the person,
-    with `git merge --abort` as the way back. `--no-push` stops after the commit.
+    with `git merge --abort` as the way back. After a pushed close the working tree equals the
+    pushed HEAD; what a merge brought in (pending files, say) is folded by the next compaction.
+    `--no-push` stops after the commit.
 
 `--trailer TEXT` is repeatable: each one becomes a line of the commit's trailer block, in
 order (`--trailer "Co-Authored-By: ..." --trailer "Claude-Session: ..."`). A literal `\\n`
@@ -49,12 +55,13 @@ _cli.help_guard()
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ledger
+from hash_source import content_hash_bytes
 
 ATTEMPTS = 4
-VIEWS = ("gen_sources.py", "gen_timeline.py", "gen_relations.py", "gen_themes.py", "gen_hubs.py",
+VIEWS = ("gen_sources.py", "gen_timeline.py", "gen_themes.py", "gen_hubs.py",
          "gen_verify_queue.py", "gen_search.py")
 QUEUE_REL = "augment_wiki/verify-queue.md"
-PUSH_DIRS = ("augment_wiki/",)      # new (untracked) files the close may stage; tracked changes always
+WIKI_DIR, NOTES_DIR = "augment_wiki/", "notes/"      # the only two trees a close may stage from
 
 
 def say(text=""):
@@ -158,20 +165,23 @@ def conformance(vault):
 
 
 def split_accept(text):
-    """(substring to match, the whole text) for an --accept-defect; a reason follows ` -- `."""
-    return text.split(" -- ", 1)[0].strip(), text
+    """(substring to match, reason) from `<substring> -- <reason>`; None when either part is empty."""
+    match, sep, reason = text.partition(" -- ")
+    match, reason = match.strip(), reason.strip()
+    return (match, reason) if sep and match and reason else None
 
 
 def settle(defects, accepts):
-    """(unaccepted defects, accepts that matched, accepts that matched nothing)."""
-    unaccepted, used = [], set()
+    """(unaccepted defects, accepted [{"defect", "reason"}], accepts that matched no defect)."""
+    unaccepted, accepted, used = [], [], set()
     for d in defects:
-        hit = [a for a in accepts if split_accept(a)[0] and split_accept(a)[0] in d]
-        if hit:
-            used.update(hit)
-        else:
+        hits = [a for a in accepts if split_accept(a)[0] in d]
+        if not hits:
             unaccepted.append(d)
-    return unaccepted, [a for a in accepts if a in used], [a for a in accepts if a not in used]
+        for a in hits:
+            used.add(a)
+            accepted.append({"defect": d, "reason": split_accept(a)[1]})
+    return unaccepted, accepted, [a for a in accepts if a not in used]
 
 
 # ---- steps 6 and 7: commit and push ----
@@ -195,9 +205,40 @@ def changed_paths(vault):
     return out
 
 
-def stageable(changes):
-    """The paths a close may stage: any tracked change, and new files under augment_wiki/."""
-    return [p for s, p in changes if s != "??" or p.startswith(PUSH_DIRS)]
+def head_bytes(vault, path):
+    """The file as HEAD has it, or None."""
+    r = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=vault, capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def frontmatter_only(vault, path):
+    """True when the working note differs from HEAD in its frontmatter alone (same content hash)."""
+    old = head_bytes(vault, path)
+    try:
+        with open(os.path.join(vault, path), "rb") as f:
+            new = f.read()
+    except OSError:
+        return False
+    return old is not None and content_hash_bytes(new) == content_hash_bytes(old)
+
+
+def plan(vault):
+    """(paths to stage, notes left for the person).
+
+    Everything under augment_wiki/ (tracked or new). Under notes/, a tracked note only when
+    its change is frontmatter alone, which is what the plugin's own state writes are; a note with
+    its body edited is left for the person, and a new note under notes/ is never staged.
+    Nothing outside those two trees is touched."""
+    stage, left = [], []
+    for status, path in changed_paths(vault):
+        if path.startswith(WIKI_DIR):
+            stage.append(path)
+        elif path.startswith(NOTES_DIR) and status != "??":
+            if frontmatter_only(vault, path):
+                stage.append(path)
+            else:
+                left.append(path)
+    return stage, left
 
 
 def is_lock(path):
@@ -211,30 +252,35 @@ def trailer_lines(values):
     return lines
 
 
-def locks_in_commit(vault):
-    """The lock files a commit would carry: stageable in the working tree, or already staged."""
-    cached = [p for p in git(vault, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if p]
-    return sorted({p for p in stageable(changed_paths(vault)) + cached if is_lock(p)})
-
-
 def refuse_locks(locks):
     say("verify_close: refused to commit: a lock file would be part of the commit: " + ", ".join(locks))
     say("  A lock is left by a writer still running or one that died; remove it once no writer is "
         "running, then close again.")
 
 
+def staged_paths(vault):
+    return [p for p in git(vault, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if p]
+
+
 def commit(vault, summary, trailers, day):
-    """Stage and commit. 0 committed, 1 refused or failed."""
-    locks = locks_in_commit(vault)
+    """Stage the planned paths and commit exactly them. 0 committed, 1 refused or failed."""
+    stage, left = plan(vault)
+    locks = [p for p in stage if is_lock(p)]
     if locks:
         refuse_locks(locks)
         return 1
-    paths = stageable(changed_paths(vault))
-    if paths:
-        r = git(vault, "add", "--", *paths)
-        if r.returncode != 0:
-            say("verify_close: git add failed:\n" + r.stderr.strip())
-            return 1
+    for p in left:
+        say(f"left for you: {p} (body edited)")
+    if not stage:
+        say("verify_close: nothing to stage after the marker; not committing.")
+        return 1
+    r = git(vault, "add", "--", *stage)
+    if r.returncode != 0:
+        say("verify_close: git add failed:\n" + r.stderr.strip())
+        return 1
+    say(f"staged {len(stage)} path(s):")
+    for p in stage:
+        say("  " + p)
     message = f"VERIFY {day}: {summary}"
     if trailers:
         message += "\n\n" + "\n".join(trailers)
@@ -248,16 +294,10 @@ def commit(vault, summary, trailers, day):
 
 def push(vault, branch):
     """0 pushed, 1 stopped."""
-    merged = False
     for attempt in range(1, ATTEMPTS + 1):
         r = git(vault, "push", "origin", f"HEAD:refs/heads/{branch}")
         if r.returncode == 0:
             say(f"pushed to origin/{branch}" + (f" (attempt {attempt})" if attempt > 1 else ""))
-            if merged:
-                script("compact_index.py", vault)
-                if git(vault, "status", "--porcelain", "--", "augment_wiki/index.jsonl").stdout.strip():
-                    say("note: the merge brought in ledger lines the index does not have yet; "
-                        "compact_index.py has rewritten it. Commit it with the next change.")
             return 0
         say(f"push to origin/{branch} was rejected (attempt {attempt} of {ATTEMPTS}): "
             + (r.stderr.strip().splitlines() or ["no reason given"])[-1])
@@ -273,7 +313,6 @@ def push(vault, branch):
             say("  to go back to the committed close: git merge --abort")
             say((m.stdout + m.stderr).strip())
             return 1
-        merged = True
         say(f"merged origin/{branch} (no rebase); pushing again")
     say(f"verify_close: gave up after {ATTEMPTS} pushes. The close is committed locally; fetch, merge and push by hand.")
     return 1
@@ -297,12 +336,24 @@ def main(argv=None):
     if not args.summary.strip():
         say("verify_close: --summary must not be empty")
         return 2
+    for a in args.accept:
+        if split_accept(a) is None:
+            say(f"verify_close: --accept-defect {a!r} needs a reason: '<text of the defect> -- <reason>'")
+            return 2
     if not os.path.isfile(os.path.join(vault, "augment_wiki", "config.yaml")):
         say(f"verify_close: {vault} is not a vault (no augment_wiki/config.yaml)")
         return 1
     top = git(vault, "rev-parse", "--show-toplevel")
     if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(vault):
         say(f"verify_close: {vault} must be the root of its git working tree")
+        return 1
+
+    pre = staged_paths(vault)
+    if pre:
+        say("verify_close: refused: the index already holds staged paths, which a close would commit "
+            "under its own message. Commit or unstage them first:")
+        for p in pre:
+            say("  " + p)
         return 1
 
     if not freshness(vault, args.branch, args.no_push):
@@ -334,12 +385,15 @@ def main(argv=None):
         say("verify_close: stopped before writing a marker: the queue archive failed:\n" + tail(r))
         return 1
 
-    locks = locks_in_commit(vault)          # before the marker: a refusal must not leave one behind
+    stage, left = plan(vault)               # before the marker: a refusal or an empty set must not leave one
+    locks = [p for p in stage if is_lock(p)]
     if locks:
         refuse_locks(locks)
         return 1
-    if not stageable(changed_paths(vault)):
-        say("nothing to commit: the sweep wrote nothing, so there is no marker and no commit.")
+    if not stage:
+        for p in left:
+            say(f"left for you: {p} (body edited)")
+        say("nothing to commit: the sweep wrote nothing the plugin owns, so there is no marker and no commit.")
         return 0
 
     today = datetime.date.today()

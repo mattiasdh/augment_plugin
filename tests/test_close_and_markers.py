@@ -294,7 +294,9 @@ def test_close_accept_defect_recorded(closable):
     r = close(closable, "--accept-defect", "dangling relationship link [[another-concept]] -- the target is minted next week")
     assert r.returncode == 0, r.stdout + r.stderr
     (m,) = markers(closable)
-    assert m["accepted_defects"] == ["dangling relationship link [[another-concept]] -- the target is minted next week"]
+    (acc,) = m["accepted_defects"]
+    assert acc["defect"].startswith("dangling relationship link [[another-concept]]")
+    assert acc["reason"] == "the target is minted next week"
     assert head_message(closable).startswith("VERIFY ")
     assert remote_head(remote_of(closable)) == git(closable, "rev-parse", "HEAD").strip()
 
@@ -446,3 +448,108 @@ def test_close_help_and_usage(closable):
     assert run("verify_close.py", "--help").returncode == 0
     r = run("verify_close.py", closable)          # no --summary
     assert r.returncode == 2
+
+
+# ---- fix round 1 ----
+
+def test_close_accept_defect_needs_a_reason(closable):
+    seed_defect(closable)
+    for bad in ("dangling relationship link", "dangling relationship link -- ", " -- only a reason"):
+        r = close(closable, "--accept-defect", bad)
+        assert r.returncode == 2, (bad, r.stdout)
+        assert "reason" in r.stdout
+    assert markers(closable) == []
+
+
+def test_close_does_not_regenerate_relations(closable):
+    assert close(closable).returncode == 0
+    assert not (closable / "augment_wiki" / "view" / "relations.md").exists()
+
+
+def test_close_leaves_a_clean_tree_after_a_merged_retry(closable, tmp_path):
+    other = clone(remote_of(closable), tmp_path / "other")
+    pending = other / "augment_wiki" / "history.pending"
+    pending.mkdir()
+    entry = {"id": "verify-run-2026-12-01", "kind": "verify_run", "ran": "2026-12-01"}
+    (pending / "20261201T000000-x.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    commit(other, "a pending write from the connector")
+    hook = closable / ".git" / "hooks" / "pre-push"
+    flag = tmp_path / "pushed-once"
+    hook.write_text(f"#!/bin/sh\nif [ ! -e '{flag}' ]; then touch '{flag}'; git -C '{other}' push -q origin HEAD:main; fi\nexit 0\n")
+    hook.chmod(0o755)
+    r = close(closable)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (closable / "augment_wiki" / "history.pending" / "20261201T000000-x.jsonl").exists()
+    assert git(closable, "status", "--porcelain").strip() == ""
+    assert remote_head(remote_of(closable)) == git(closable, "rev-parse", "HEAD").strip()
+
+
+def commit_note(v, rel, text):
+    p = v / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    commit(v, "add " + rel)
+    git(v, "push", "-q", "origin", "HEAD:main")
+    return p
+
+
+def test_close_leaves_a_body_edited_note_and_commits_nothing_else(closable):
+    note = commit_note(closable, "notes/_inbox/mine.md", "# Mine\n\nOriginal body.\n")
+    assert close(closable).returncode == 0                      # settle the regeneration first
+    note.write_text("# Mine\n\nOriginal body, edited in Obsidian.\n", encoding="utf-8")
+    head = git(closable, "rev-parse", "HEAD").strip()
+    r = close(closable)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "left for you: notes/_inbox/mine.md (body edited)" in r.stdout
+    assert "nothing to commit" in r.stdout.lower()
+    assert git(closable, "rev-parse", "HEAD").strip() == head
+    assert len(markers(closable)) == 1                          # no second marker
+    assert git(closable, "status", "--porcelain").strip() == "M notes/_inbox/mine.md"
+
+
+def test_close_body_edit_is_listed_but_not_in_the_commit(closable):
+    note = commit_note(closable, "notes/_inbox/mine.md", "# Mine\n\nOriginal body.\n")
+    note.write_text("# Mine\n\nEdited body.\n", encoding="utf-8")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "left for you: notes/_inbox/mine.md (body edited)" in r.stdout
+    changed = git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert "notes/_inbox/mine.md" not in changed and "augment_wiki/history.jsonl" in changed
+    assert "staged " in r.stdout and "augment_wiki/history.jsonl" in r.stdout
+    assert git(closable, "status", "--porcelain").strip() == "M notes/_inbox/mine.md"
+
+
+def test_close_commits_a_frontmatter_only_note_change(closable):
+    note = commit_note(closable, "notes/_inbox/fm.md", "# Title\n\nBody stays.\n")
+    assert close(closable).returncode == 0
+    note.write_text("---\ntags: [x]\n---\n# Title\n\nBody stays.\n", encoding="utf-8")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "notes/_inbox/fm.md" in git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert "left for you" not in r.stdout
+    assert len(markers(closable)) == 2
+
+
+def test_close_refuses_when_paths_are_already_staged(closable):
+    p = closable / "notes" / "_inbox" / "staged.md"
+    p.parent.mkdir(parents=True)
+    p.write_text("# Staged\n\nInvented.\n", encoding="utf-8")
+    git(closable, "add", "notes/_inbox/staged.md")
+    r = close(closable)
+    assert r.returncode == 1
+    assert "already holds staged paths" in r.stdout and "notes/_inbox/staged.md" in r.stdout
+    assert markers(closable) == []
+
+
+def test_close_never_stages_outside_wiki_and_notes(closable):
+    obs = closable / ".obsidian" / "workspace.json"
+    obs.parent.mkdir()
+    obs.write_text("{}\n", encoding="utf-8")
+    commit(closable, "track the editor state")
+    git(closable, "push", "-q", "origin", "HEAD:main")
+    obs.write_text("{\"changed\": true}\n", encoding="utf-8")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    changed = git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert ".obsidian/workspace.json" not in changed and "augment_wiki/history.jsonl" in changed
+    assert git(closable, "status", "--porcelain").strip() == "M .obsidian/workspace.json"
