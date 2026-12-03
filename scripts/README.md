@@ -52,9 +52,10 @@ Each rewrites one derived file and prints a one-line summary. None of them decid
 | `gen_timeline.py` | `view/timeline.md`, dated decisions per project |
 | `gen_relations.py` | `view/relations.md`, the relationship overlay and the candidate lanes |
 | `gen_verify_queue.py` | the generated half of `verify-queue.md` |
-| `gen_briefing.py` | Prints the facts behind the morning briefing as JSON: changed notes, action candidates, records, cards, runs, queue, each with its link. `--scheduled` skips days `briefing.days` does not list. |
+| `gen_briefing.py` | Prints the facts behind the morning briefing as JSON: changed notes, action candidates, records, cards, runs, the open queue items (held and pending-rebuild left out), and `your_three` (the ranking file's three, as ready-made tick lines), each with its link. `--scheduled` skips days `briefing.days` does not list. Never overwrites a dated briefing: prints `already written` and exits 0. |
+| `apply_ticks.py` | `<vault> [--days 14] [--dry-run] [--json]`. Applies the ticks in the last 14 days of briefings' `## Your three` through `sweep_queue.py answer --channel tick`, each (briefing date, item, revision) at most once, the most recent briefing winning; prints `APPLIED`, `SETTLED`, `CHANGED`, `SUPERSEDED`, `SKIPPED`, `FAILED`, `FAILED-EARLIER`, `RETRY`. Runs no git: run it on a freshly pulled clone and commit its writes right after. |
 | `meeting_prep.py` | Matches calendar events to projects (title first, attendees' domains as fallback) and returns each meeting's last notes, decisions since, open and to-discuss items, and an agenda link, for the briefing's Today cards. |
-| `render_briefing.py` | Lays the newest dated briefing out as the dashboard page and rewrites `view/briefing.md`, the index of all briefings. |
+| `render_briefing.py` | Lays the newest dated briefing out as the dashboard page (Your three read-only, tick states as of the render) and rewrites `view/briefing.md`, the index of all briefings. |
 | `gen_search.py` | `search.json`, titles, aliases, keywords, a one-line summary and cited sources per note, plus the in-scope sources, for a search that cannot open files |
 | `vault_query.py` | Ranked query over `search.json` with the connector's own scoring (`--type`, `--status`, `--source`, `--limit`, `--json`; zero hits widen once). What a skill runs to find notes instead of reading `index.jsonl`. |
 
@@ -83,4 +84,4 @@ The memory layer (`reference/memory.md`) has no ledger and no compile step, so t
 |---|---|
 | `runner_mcp.py` | The `augment-runner` MCP server the plugin starts: `status`, `run_script` (any script above except the one-time migration and the hook-only register), `append_history` and `scratch_write`, run beside the vault on the person's machine for a surface with no shell. Stdlib only. |
 
-`_gen_util.py`, `_memory.py`, `_queue_items.py` and `_publish.py` are imported, not invoked: shared front-matter, config and scope helpers, the memory card model, the queue's prepared-decision item, and the definition of what the plugin publishes.
+`_gen_util.py`, `_memory.py`, `_queue_items.py`, `_ticks.py` and `_publish.py` are imported, not invoked: shared front-matter, config and scope helpers, the memory card model, the queue's prepared-decision item, the tick-line format of the briefing's Your three, and the definition of what the plugin publishes.

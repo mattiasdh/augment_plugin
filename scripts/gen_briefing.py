@@ -22,6 +22,35 @@ days, the window reaches back to it so missed days are not lost. Times are read 
 
     gen_briefing.py <vault> [--date YYYY-MM-DD | --since ISO --until ISO]
 
+The review queue's items awaiting the person (`queue_awaiting_person`) are the open ones:
+held items (an answer already given) and items approved and pending a rebuild are answered
+and left out (`ledger.item_state`).
+
+**Your three.** The note ends with the three most important open queue items as tick lines
+(`_ticks.py` holds their shape) that the owner ticks in Obsidian and `apply_ticks.py`
+applies the next night. The ranking phase of the nightly cycle chooses the three and writes
+`augment_wiki/view/briefings/ranking-YYYYMMDD.json` (the briefing morning's date), exactly:
+
+    {"top": [{"id": "CV-261204-1", "rev": 2, "line": "a-note gets Keyword another-note", "tickable": true}],
+     "reasons": {"CV-261204-1": "settles two pairs and blocks the relation batch"}}
+
+`top` lists at most three items, most important first (extra entries are ignored). `id` is
+an open item's id as `sweep_queue.py ranked` prints it; `rev` is the revision it ranked;
+`line` is one plain English line naming the proposal (no newline; wikilinks allowed), the
+part of the tick line after the id; `tickable` is false when approving needs a conversation
+(a split's target notes, a supersession's wording), and is true otherwise. `reasons` maps an
+id to one line saying why it is in the three; it is carried to the facts as `why` and is
+not written into the tick line. The generator takes the tick line's revision, recommendation
+and reason from the queue itself (never from the ranking file), and drops an entry whose item is no longer
+open. The `your_three` fact holds `items` (each with its ready-made `tick_line`), `dropped`,
+`source` (the ranking file, or null when there is none, with a `note`) and `markdown`: the whole
+section, to be written into the note as it stands. It is empty when there are no items,
+and then the section is left out.
+
+**The generator never overwrites a briefing.** When the dated file for the morning it would
+write already exists, it prints `already written: <path>`, generates nothing and exits 0:
+the owner's ticks live in that file, and the tick lines are the only part of a generated
+note the owner edits.
 Notes declared `#excluded` never appear, and folders listed in `briefing.skip` are left
 out (`notes/_assets` and `notes/_pdf` by default). Everything else under the source root
 counts, out-of-scope folders included: the briefing is the person's own view of their
@@ -33,6 +62,8 @@ from collections import defaultdict
 _cli.help_guard()
 
 import _memory as M
+import _queue_items as qi
+import _ticks
 import ledger
 from _gen_util import context_of, load_config, skills_root, split_note
 import record_write as R
@@ -312,22 +343,83 @@ def dream_runs(root, since, until):
     return out
 
 
-def queue_items(root):
+def queue_entries(root):
+    """Every live item of the queue's `## Queued for confirmation` section as an `_queue_items.Item`, in order."""
     p = os.path.join(root, "augment_wiki/verify-queue.md")
     if not os.path.exists(p):
         return []
-    text = open(p, encoding="utf-8").read()
+    text = open(p, encoding="utf-8").read().replace("\r\n", "\n")
     sec = re.split(r"^## Queued for confirmation[ \t]*$", text, maxsplit=1, flags=re.M)
     if len(sec) < 2:
         return []
     body = re.split(r"\n## ", sec[1], maxsplit=1)[0]
-    out = []
+    groups, cur = [], None
     for ln in body.splitlines():
-        m = re.match(r"^- (\S+)\s*\|\s*(.*)$", ln)
-        if m and ledger.QUEUE_ID_RE.fullmatch(m.group(1)):
-            parts = [x.strip() for x in m.group(2).split("|")]
-            out.append({"id": m.group(1), "item": parts[0][:400], "ask": (parts[-1] if len(parts) > 1 else "")[:300],
-                        "link": f"{QUEUE}#Queued for confirmation"})
+        m = re.match(r"^- (\S+)\s*\|", ln)
+        if m:
+            cur = [ln] if ledger.QUEUE_ID_RE.fullmatch(m.group(1)) else None
+            if cur:
+                groups.append(cur)
+        elif cur is not None and ln[:1] in (" ", "\t") and ln.strip():
+            cur.append(ln)                              # a prepared line or a history line of the item
+        else:
+            cur = None
+    return [qi.Item(g) for g in groups]
+
+
+def queue_items(root):
+    """The items awaiting the person: open ones. Held and pending-rebuild items are answered."""
+    out = []
+    for it in queue_entries(root):
+        if it.state != "open":
+            continue
+        id_, text, ask, _ = it.parts()
+        out.append({"id": id_, "item": text[:400], "ask": ask[:300], "link": f"{QUEUE}#Queued for confirmation"})
+    return out
+
+
+def ranking_path(morning):
+    """The ranking file of a briefing morning, vault-relative."""
+    return f"{DATED}/ranking-{morning:%Y%m%d}.json"
+
+
+def your_three(root, morning):
+    """The `your_three` fact: the ranking phase's three, checked against the queue as it is now."""
+    rel = ranking_path(morning)
+    out = {"source": None, "note": None, "items": [], "dropped": [], "markdown": ""}
+    p = os.path.join(root, rel)
+    if not os.path.exists(p):
+        out["note"] = f"no ranking file {rel}: the ranking phase did not run; the section is left out"
+        return out
+    try:
+        data = json.load(open(p, encoding="utf-8"))
+        top = [t for t in data["top"] if isinstance(t, dict)][:3]
+        reasons = data.get("reasons") or {}
+        if not isinstance(reasons, dict):
+            reasons = {}
+    except (ValueError, KeyError, TypeError) as err:
+        out["note"] = f"{rel} does not read as the ranking format ({err.__class__.__name__}); the section is left out"
+        return out
+    out["source"] = rel
+    open_items = {it.parts()[0]: it for it in queue_entries(root) if it.state == "open"}
+    for t in top:
+        item_id = str(t.get("id", ""))
+        it = open_items.get(item_id)
+        if it is None:
+            out["dropped"].append({"id": item_id, "why": "not an open item in the queue now"})
+            continue
+        rec, reason = it.recommendation or (None, None)
+        tickable = it.approve_kind() != "none" and t.get("tickable") is not False
+        line = _ticks.one_line(t.get("line")) or _ticks.one_line(it.parts()[1])
+        out["items"].append({
+            "id": item_id, "rev": it.current_rev, "ranked_rev": t.get("rev"), "line": line, "tickable": tickable,
+            "recommendation": rec, "reason": reason, "why": _ticks.one_line(reasons.get(item_id)),
+            "tick_line": _ticks.format_line(item_id, it.current_rev, line, rec, reason, tickable)})
+    if out["items"]:
+        lines = [_ticks.HEADING] + [i["tick_line"] for i in out["items"]]
+        if any(i["tickable"] for i in out["items"]):
+            lines += ["", _ticks.LEGEND]
+        out["markdown"] = "\n".join(lines)
     return out
 
 
@@ -435,6 +527,11 @@ def main():
             return
     since, until, tzname, how = window(root, cfg, a)
     tz = since.tzinfo
+    morning = (until - datetime.timedelta(minutes=1)).date() + datetime.timedelta(days=1) if (a.date or a.since) else now.date()
+    target = dated_path(morning)
+    if os.path.exists(os.path.join(root, target)):
+        print(f"already written: {target}; a briefing is never overwritten (the owner's ticks live in it), so nothing was generated")
+        return
     src = str(cfg.get("source_root") or "").strip("/")
     skip = [str(x).strip("/") for x in ((cfg.get("briefing") or {}).get("skip") or [f"{src}/_assets", f"{src}/_pdf"])]
     sr = skills_root(root, cfg) or ""
@@ -477,8 +574,6 @@ def main():
     for c in cs:
         kinds[c["kind"]] += 1
 
-    morning = (until - datetime.timedelta(minutes=1)).date() + datetime.timedelta(days=1) if (a.date or a.since) else now.date()
-    target = dated_path(morning)
     earlier = [p for p in dated(root) if p != target]
     out = {
         "write_to": target,
@@ -499,6 +594,7 @@ def main():
         "skill_memories": sorted({p for c in cs for st, p in c["files"] if sr and p.startswith(sr + "/") and p.endswith("/MEMORY.md")}),
         "nightly_runs": dream_runs(root, since, until),
         "queue_awaiting_person": queue_items(root),
+        "your_three": your_three(root, morning),
         "sessions": sessions(root, cfg, since, tz),
         "usage": {"opens": usage[0], "citations_or_cards_applied": usage[1]},
         "commits": [{k: c[k] for k in ("sha", "at", "kind", "subject")} for c in cs if c["kind"] != "USAGE"],

@@ -13,6 +13,12 @@ plain numbered lists, one per section of the note.
 
     render_briefing.py <vault> [--file PATH] [--out PATH]      --out default: the runner's scratch, <tmp>/augment-scratch/briefing.html
 
+Your three. The note's `## Your three` section (tick lines, `_ticks.py`) is laid out read-only
+with the line "tick them in Obsidian, or answer in a sweep": each line shows its state as the
+note holds it at render time (approve, reject, hold, or not ticked), so a tick made during
+the day appears on the next render; an item that needs a conversation shows "answer in a
+sweep" and no state. The page never writes a tick.
+
 Links: a wikilink `[[path|label]]` becomes a link to the note on GitHub,
 `<briefing.repo_url>/blob/<briefing.repo_branch, default main>/<path>.md`, so it opens
 from inside the artifact; `repo_url` defaults to the origin remote when it is on
@@ -25,6 +31,7 @@ import _cli
 import argparse, datetime, html, os, re, sys, tempfile, urllib.parse
 _cli.help_guard()
 
+import _ticks
 from _gen_util import fm_block, load_config, split_note, stamp, write_if_changed
 from gen_briefing import DATED, VIEW, dated
 
@@ -80,6 +87,9 @@ details[open] > summary::after { content: " \u2212"; }
 summary:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
 ul.prep { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--hairline); display: grid; gap: 4px; color: var(--ink-soft); font-size: 14px; }
 ul.prep strong { color: var(--ink); font-weight: 600; }
+ol.three > li > div { display: block; }
+.st { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin-right: 8px; border: 1px solid var(--hairline); border-radius: 3px; color: var(--ink-soft); white-space: nowrap; }
+.st-approve, .st-reject, .st-hold { color: var(--ink); border-color: var(--clay); }
 .foot { margin-top: 12px; color: var(--ink-grey); font-size: 12px; }
 section + .foot { margin-top: 36px; }
 @media (max-width: 640px) {
@@ -166,6 +176,37 @@ def item(text, vault):
     return f'<li{cls}><div>{inner}</div></li>'
 
 
+TICK_STATE = {"approve": "ticked: approve", "reject": "ticked: reject", "hold": "ticked: hold", None: "not ticked"}
+
+
+def three_item(text, vault):
+    """One line of Your three, read-only: its state as the note holds it, then the line as written."""
+    text = text.split(SUB)[0]                        # the owner's sub-bullets are theirs, not the page's
+    t = _ticks.parse_item(text)
+    if t is None:
+        return item(text, vault)
+    if t["boxed"] and t["mark"] not in _ticks.MARKS:
+        label, cls = "unrecognised mark", "open"
+    elif t["boxed"]:
+        label, cls = TICK_STATE[t["verdict"]], t["verdict"] or "open"
+    else:
+        label, cls = _ticks.SWEEP, "sweep"
+    rest = inline(t["rest"], vault)
+    return (f'<li class="tick"><div><span class="st st-{cls}">{html.escape(label)}</span>'
+            f'<code>{html.escape(t["id"])} r{t["rev"]}</code> <span class="rest">{rest}</span></div></li>')
+
+
+def three_section(name, paras, items, vault):
+    """The Your three section as the page lays it out: read-only, with where to answer."""
+    out = [f"<section><h2>{html.escape(name)}</h2>",
+           '<p class="note">Tick them in Obsidian, or answer in a sweep.</p>']
+    out += [f'<p class="note">{inline(p, vault)}</p>' for p in paras]
+    if items:
+        out.append('<ol class="three">' + "".join(three_item(i, vault) for i in items) + "</ol>")
+    out.append("</section>")
+    return "\n".join(out)
+
+
 def heading(root, path):
     """A briefing's own `# ` heading (its date), else its file name."""
     try:
@@ -239,6 +280,9 @@ def render(root, cfg, path, files):
     out.append('</div></header><main class="band bottom"><div>')
     for name, paras, items in lists:
         if not paras and not items:
+            continue
+        if name == _ticks.HEADING[3:]:
+            out.append(three_section(name, paras, items, vault))
             continue
         out.append(f"<section><h2>{html.escape(name)}</h2>")
         out += [f'<p class="note">{inline(p, vault)}</p>' for p in paras]
