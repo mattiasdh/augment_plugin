@@ -2,7 +2,7 @@
 """Regenerate the body of each theme note from Keywords back-references (CONTRACT §3, §11).
 
 A theme note (`augment_wiki/theme/<slug>.md`) is a curated anchor: it is *minted* by
-hand at VERIFY (deciding the topic earns an anchor and adding the index entry),
+hand at SWEEP (deciding the topic earns an anchor and adding the index entry),
 but its BODY is generated, like a hub. The body is the list of content notes
 whose `keywords:` list points at the theme. This script fills that list; it never
 creates, renames or deletes a theme note, because minting and retiring are
@@ -10,7 +10,7 @@ curation decisions, not mechanical ones. It preserves each theme's title and
 overwrites the rest, so a hand edit to the body does not survive.
 
 A theme carrying fewer than two members is reported: below two, the notes should
-just `Keywords` each other and the theme should be retired at VERIFY.
+just `Keywords` each other and the theme should be retired at SWEEP.
 
 Run from the vault root in DREAM phase 7, before gen_hubs (which lists themes).
 """
@@ -67,7 +67,7 @@ def main():
     print(f"regenerated {len(themes)} theme bodies: "
           + ", ".join(f"{t} ({len(members[t])})" for t in sorted(themes)))
     if thin:
-        print(f"  advisory: under-populated themes (retire at VERIFY if they stay thin): {', '.join(thin)}")
+        print(f"  advisory: under-populated themes (retire at SWEEP if they stay thin): {', '.join(thin)}")
 
 if __name__ == "__main__":
     main()

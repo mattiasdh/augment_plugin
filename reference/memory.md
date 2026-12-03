@@ -9,7 +9,7 @@ The test for a candidate memory is one question: **would this still matter if Cl
 - A TOTEM calculation quirk, a client's preference for bilingual drawings, a decision on a project: content. Offer it to the source layer.
 - The pdf2md skill dropping footnotes on two-column layouts, the Obsidian REST API rewriting a file on patch, the person wanting deliverables as `YYMMDD_project_subject.pdf`: memory.
 
-Memory is a staging area with two exits rather than a final store. Content found inside it leaves for the source layer; method that has settled leaves for a skill or for the person's standing preferences, both proposed at `verify`. A memory that stays small is working.
+Memory is a staging area with two exits rather than a final store. Content found inside it leaves for the source layer; method that has settled leaves for a skill or for the person's standing preferences, both proposed at `sweep`. A memory that stays small is working.
 
 ## The tree
 
@@ -77,7 +77,7 @@ Memory reaches a session three ways, none of which the person has to ask for:
 
 Whatever steers the work is named in the reply, so the person sees which memory was used and can stop a wrong one.
 
-`dream` regenerates the index, flags as UNSTABLE a card edited more than three times in seven days (a memory that keeps moving is usually content, or a skill's rules growing inside a card), merges pairs the index script scores as likely the same (the merge is a supersession, cheap to undo), and reports defects, stale cards and waiting offers. `verify` takes what the cycle may not: moving an offer into the source layer through `write` capture, archiving a card, proposing a settled preference as a line of the person's standing preferences, and a snippet reused often enough as a skill. Nothing is deleted by the system; the person may delete a card file themselves.
+`dream` regenerates the index, flags as UNSTABLE a card edited more than three times in seven days (a memory that keeps moving is usually content, or a skill's rules growing inside a card), merges pairs the index script scores as likely the same (the merge is a supersession, cheap to undo), and reports defects, stale cards and waiting offers. `sweep` takes what the cycle may not: moving an offer into the source layer through `write` capture, archiving a card, proposing a settled preference as a line of the person's standing preferences, and a snippet reused often enough as a skill. Nothing is deleted by the system; the person may delete a card file themselves.
 
 ## How memory relates to the rest
 

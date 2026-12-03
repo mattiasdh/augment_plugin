@@ -54,7 +54,7 @@ that brings the files back into the working tree, never the index (`signal_lines
 with `mkdir -p` and `mv NEW OLD` and `record_rename.py <vault> NEW '=>' OLD` (which repoints
 the citing notes and rewrites their citation text back), a deletion with `git restore
 --source=<commit>^ --worktree -- OLD` and `--restore OLD`, a restore with `rm OLD` and
-`--deleted OLD`. None of these stages anything; `verify_close.py` stages the moved, restored
+`--deleted OLD`. None of these stages anything; `sweep_close.py` stages the moved, restored
 or deleted files the ledger records. `undo_run.py <vault> <run>` prints those commands for a
 night's writes.
 
@@ -692,7 +692,7 @@ def from_detect(vault, auto=False, run=None):
 
 
 def queue_signal(vault, reasons, groups, run=None):
-    """Queue the exceptional-deletion signal as one `Q` item (`verify_queue.py add`); the lines to print.
+    """Queue the exceptional-deletion signal as one `Q` item (`sweep_queue.py add`); the lines to print.
 
     The text names the reasons and the run, the ask gives the restore line of each deleting
     commit. A queue that cannot be written is reported, never fatal: the signal has

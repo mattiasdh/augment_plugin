@@ -5,7 +5,7 @@ What happened in the vault over a window, read from git and the vault's own file
 the model writing the briefing judges and phrases but never has to dig:
 
 - every commit by kind (the person's own edits in Obsidian or on mobile, and the system's
-  CAPTURE, WRITE, COMMENT, MEMORY, DREAM, VERIFY, PROCESS, MINT, RECORD commits);
+  CAPTURE, WRITE, COMMENT, MEMORY, DREAM, SWEEP, PROCESS, MINT, RECORD commits);
 - the notes the person changed, grouped by project or context as the sources view groups
   them, each with the lines they added (frontmatter left out), the checkboxes added or
   ticked, and the added lines that read like an action (an owner alias from config, or an
@@ -109,8 +109,8 @@ def look_ahead(morning, b):
 
 def dated_path(day):
     return f"{DATED}/briefing-{day:%Y%m%d}.md"
-SYSTEM = re.compile(r"^(CAPTURE|WRITE|COMMENT|CORRECTION|MEMORY|DREAM|VERIFY|PROCESS|MINT|RECORD|USAGE|BRIEF|"
-                    r"VERIFY\+PROCESS|[A-Z][A-Z+]{2,})\b[: ]")
+SYSTEM = re.compile(r"^(CAPTURE|WRITE|COMMENT|CORRECTION|MEMORY|DREAM|SWEEP|VERIFY|PROCESS|MINT|RECORD|USAGE|BRIEF|"
+                    r"SWEEP\+PROCESS|VERIFY\+PROCESS|[A-Z][A-Z+]{2,})\b[: ]")
 ACTION_WORDS = [
     # EN
     "todo", "to do", "action", "follow up", "check", "send", "ask", "deadline", "asap", "confirm",

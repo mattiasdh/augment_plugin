@@ -153,7 +153,7 @@ The practice's own working papers are the same fault one step out. Notes, minute
 
 Restraint compresses prose. It never touches footnotes and the consulted list, a placeholder naming a gap, tables and their rows, a SWOT block, a `## Decisions` block, link contexts and their `Source:` lines, or a structure the document's format prescribes: the mandated sections, prescribed headings and labelled recaps of a tender or regulatory document.
 
-The reason is mechanical. `verify`, the restyle pass and every later rebuild read that apparatus. A cut footnote does not make a document denser, it makes it uncheckable, and the loss is invisible until someone needs the trace.
+The reason is mechanical. `sweep`, the restyle pass and every later rebuild read that apparatus. A cut footnote does not make a document denser, it makes it uncheckable, and the loss is invisible until someone needs the trace.
 
 ### Against the reader
 

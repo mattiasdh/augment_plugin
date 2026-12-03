@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: Entry point and router for an intelligence-augmentation vault, a person-authored source tree plus a model-compiled wiki of concept, entity, theme, hub and tension notes. Use when the person asks what the vault system can do or which operation fits, when the request concerns the vault or the wiki as a whole, when it is ambiguous which operation applies, or when the person mentions a memo, a source note, a concept or entity note, the backlog, the nightly cycle, the sweep, digesting or flagging. Routes to write, process, answer, discuss, mint, dream and verify, to brief for the morning briefing, to record for saving and resuming a session's work, and to remember, recall and activate for the memory layer.
+description: Entry point and router for an intelligence-augmentation vault, a person-authored source tree plus a model-compiled wiki of concept, entity, theme, hub and tension notes. Use when the person asks what the vault system can do or which operation fits, when the request concerns the vault or the wiki as a whole, when it is ambiguous which operation applies, or when the person mentions a memo, a source note, a concept or entity note, the backlog, the nightly cycle, the sweep, digesting or flagging. Routes to write, process, answer, discuss, mint, dream and sweep, to brief for the morning briefing, to record for saving and resuming a session's work, and to remember, recall and activate for the memory layer.
 ---
 
 # The vault
@@ -33,7 +33,7 @@ Pull if it reports behind. A vault syncs from several directions at once (the ow
 | to think something through, be challenged, or work a `#contested` note | `discuss` |
 | a specific missing concept or entity generated and wired in | `mint` |
 | the nightly cycle, the backlog, or what needs attention | `dream` |
-| the weekly sweep | `verify` |
+| the weekly sweep | `sweep` |
 | the morning briefing, or what happened yesterday and what they wrote down to do | `brief` |
 | to save where this conversation stands, or resume, park or close earlier work | `record` |
 | to record how something is done: a tool's behaviour, a file convention, a reusable script, a working sequence | `remember` |
@@ -58,7 +58,7 @@ These bind every skill and are restated in each. They exist because breaking one
 
 **Never process an `#excluded` source.** No exceptions and no reasoning around it.
 
-**Never delete.** Supersede in place and link the replacement. Removing an unsourced `keywords` tag is the single exception, and it is the person's decision at `verify`, never a cycle's.
+**Never delete.** Supersede in place and link the replacement. Removing an unsourced `keywords` tag is the single exception, and it is the person's decision at `sweep`, never a cycle's.
 
 **Never rewrite the index without appending to history first.** History is what makes the index recoverable.
 

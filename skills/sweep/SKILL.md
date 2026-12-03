@@ -1,9 +1,9 @@
 ---
-name: verify
-description: The weekly sweep with the person present: reviewing the queue together, auditing what the unattended nightly runs changed, and taking the decisions the cycle may not take alone (removals, splits, supersessions, tensions, anything in the person's own layer). Use when someone asks for the sweep or the weekly review, to go through the review queue, or to check what the automatic runs did this week. Not running the nightly cycle itself, which is dream, and not reporting one wrong wiki note, which write files as a correction.
+name: sweep
+description: The weekly sweep: review the queue, the decisions the night may not take, and clear the backlog. Use for the weekly sweep, the review queue, removals, splits, supersessions, tensions, or checking what the automatic runs changed. Not the nightly cycle (dream), nor one wrong note (write).
 ---
 
-# Verify
+# Sweep
 
 Orchestration rather than a new capability. It reads what the cycle did, audits it, and takes the decisions the cycle may not take alone.
 
@@ -23,7 +23,7 @@ Read `reference/scope-and-index.md` and `reference/views-and-hubs.md`, plus `rul
 
 ## Procedure
 
-**Fix the run id first**, `run_marker.py <vault> verify --next-id`, and pass it as every `--run <run-id>` below and to the close's `--id`.
+**Fix the run id first**, `run_marker.py <vault> sweep --next-id`, and pass it as every `--run <run-id>` below and to the close's `--id`.
 
 **0. Open with what Claude learned this week**, five lines at most, before any decision: the memory cards added or updated since the last sweep (git log on `augment_memory/card/`, one line each from its summary), and the skill reference edits applied (the skills' CHANGELOG lines since then). It keeps memory visible without anyone browsing for it, and a wrong lesson caught here costs one line.
 
@@ -68,7 +68,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/undo_run.py" <vault> <run-id> [--only slu
 
 **4. What is left is the judgement the cycle is barred from**: what to take away, what to split, what to supersede, what to contest, and everything in the person's own layer.
 
-**5. Confirm everything else in batch**: merges, splits, tension notes, supersessions, and any system change the cycle proposed. Work the system-observations list the same way, taking a decision on each and applying what is confirmed. A decided observation leaves with `verify_queue.py <vault> resolve --observation '<its text>' --note`. Nothing touching a rule, a skill or a script is integrated without sign-off here.
+**5. Confirm everything else in batch**: merges, splits, tension notes, supersessions, and any system change the cycle proposed. Work the system-observations list the same way, taking a decision on each and applying what is confirmed. A decided observation leaves with `sweep_queue.py <vault> resolve --observation '<its text>' --note`. Nothing touching a rule, a skill or a script is integrated without sign-off here.
 
 Before signing off a fix, test it against `rules/cognition.md` §6: does it repair the cause or the symptom, and if a rule already existed, does the fix change where that rule is read rather than only how firmly it is worded? Before a confirmed plugin fix is released, `self_check.py` must pass. Any confirmed change to the plugin is logged the same session in its changelog, dated, at most two sentences. A new feature or substantial improvement also gets a docs pass; a bug fix does not.
 
@@ -103,15 +103,15 @@ Every answer goes through a script, never by hand, save a sourced-link escalatio
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/apply_keywords.py" <vault> --reason "<why>" --run <run-id> slugA::slugB
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dismiss_pairs.py" <vault> --note "<why>" slugA::slugB
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_queue.py" <vault> resolve|hold <id> --note "<the answer>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> resolve|hold <id> --note "<the answer>"
 ```
 
-**6. Queue a rebuild** for anything the cycle marked stale but could not rebuild alone (`verify_queue.py add`).
+**6. Queue a rebuild** for anything the cycle marked stale but could not rebuild alone (`sweep_queue.py add`).
 
 **7. Close with one command**: it regenerates, checks, archives, marks the run, then commits and pushes what the plugin wrote; a body-edited note is left for the person. On a defect it stops: fix it, or carry it with the person's reason. An empty sweep gets no marker or commit.
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_close.py" <vault> --summary "<one line>" --id <run-id> --trailer "<attribution line>" [--accept-defect '<defect> -- <reason>']
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_close.py" <vault> --summary "<one line>" --id <run-id> --trailer "<attribution line>" [--accept-defect '<defect> -- <reason>']
 ```
 
 ## Health check

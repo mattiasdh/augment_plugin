@@ -19,7 +19,7 @@ entry (`apply_keywords.py --auto --run`), and this reads them back:
 claim, so removing one restores the prior state exactly (§7). A minted note is a
 compiled artefact with sources behind it and possibly tags pointing at it, and
 CONTRACT's never-delete rule is not suspended because the cycle rather than a person
-wrote it: retiring one is a supersession, which is the person's call at VERIFY (§2).
+wrote it: retiring one is a supersession, which is the person's call at SWEEP (§2).
 This prints those for that decision rather than making it.
 
 An alias write is reverted by restoring the note's `aliases:` to the `prev` list its
@@ -39,7 +39,7 @@ NEW '=>' OLD` (which repoints the citing notes and rewrites their citation text 
 deletion, `git restore --source=<commit>^ --worktree -- OLD` (the deleting commit, or HEAD
 while it is uncommitted) then `record_rename.py <vault> --restore OLD`; a restore, `rm OLD`
 then `record_rename.py <vault> --deleted OLD`. None of them stages anything, so the sweep's
-`verify_close.py` (which refuses a pre-staged index) commits the files the ledger records as
+`sweep_close.py` (which refuses a pre-staged index) commits the files the ledger records as
 moved, restored or deleted. The vault path in them is absolute, and a file path is the name
 on disk or in git (NFD where the file came from macOS), so the commands find it. The citing notes' lines of the same operation
 (repointed or keep-marked) are named as reversed with it. Undoing a tag passes `--no-link`,
@@ -157,7 +157,7 @@ def main():
     for nid, note in mints:
         print(f"NOT REVERTED: {nid} (a mint)\n    {note[:160]}")
     if mints:
-        print("a minted note is superseded at VERIFY, never deleted here (CONTRACT §2)")
+        print("a minted note is superseded at SWEEP, never deleted here (CONTRACT §2)")
     for nid, note in others:
         print(f"NOT REVERTED: {nid} ({note[:120]})")
     for what, cmds in moves:

@@ -17,7 +17,7 @@ Twelve skills plus a dispatcher, each one verb: seven for the vault, one briefin
 | `/augment:discuss` | Thinks a question through against the vault, and argues back |
 | `/augment:mint` | Generates one node you name and wires it into the graph |
 | `/augment:dream` | The nightly cycle: detect, rebuild, consolidate, check, connect, regenerate, report |
-| `/augment:verify` | The weekly sweep: audit what the cycle wrote, decide what it may not decide alone |
+| `/augment:sweep` | The weekly sweep: audit what the cycle wrote, decide what it may not decide alone |
 | `/augment:brief` | The morning briefing: yesterday's projects, the actions you wrote down, open sessions, what was captured and learned, what the night did; a note in the vault and a dashboard page |
 | `/augment:record` | Saves where a conversation's work stands as a session record, and resumes it later from Chat, Cowork or Code |
 | `/augment:remember` | Records how the work is done: a tool's real behaviour, a file convention, a reusable script, a working sequence |

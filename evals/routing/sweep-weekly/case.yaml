@@ -1,4 +1,4 @@
 schema_version: "1.1"
-name: verify-sweep
+name: sweep-weekly
 context:
   scaffold_script: scaffold.sh

@@ -95,12 +95,12 @@ def test_retired_names_gone():
 
 def test_skills_name_the_commands():
     t = texts()
-    dream, verify = t["skills/dream/SKILL.md"], t["skills/verify/SKILL.md"]
+    dream, verify = t["skills/dream/SKILL.md"], t["skills/sweep/SKILL.md"]
     for cmd in ("record_rename.py", "--from-detect --auto --run", "run_marker.py", "observe.py",
-                "verify_queue.py", "sync_source_state.py", "undo_run.py", "note_record.py"):
+                "sweep_queue.py", "sync_source_state.py", "undo_run.py", "note_record.py"):
         assert cmd in dream, f"dream lacks {cmd}"
     for cmd in ("record_rename.py", "--deleted", "apply_keywords.py", "--reason", "--run",
-                "dismiss_pairs.py", "--keep", "verify_queue.py", "verify_close.py", "--accept-defect"):
+                "dismiss_pairs.py", "--keep", "sweep_queue.py", "sweep_close.py", "--accept-defect"):
         assert cmd in verify, f"verify lacks {cmd}"
     for skill in ("process", "mint"):
         assert "note_record.py" in t[f"skills/{skill}/SKILL.md"], f"{skill} lacks note_record.py"
@@ -112,7 +112,7 @@ def test_skills_name_the_commands():
 def test_fix_round_commands_are_named():
     """Task 11 fix round: the commands built for the skills are the ones the skills follow."""
     t = texts()
-    dream, verify, surfaces = t["skills/dream/SKILL.md"], t["skills/verify/SKILL.md"], t["rules/surfaces.md"]
+    dream, verify, surfaces = t["skills/dream/SKILL.md"], t["skills/sweep/SKILL.md"], t["rules/surfaces.md"]
     assert "dream --next-id" in dream and "dream --id <run-id>" in dream and "log --text" in dream
     assert "--auto --run <run-id>" in dream and "--processed <date>" in dream
     assert "resolve --observation" in verify and "--restore PATH" in verify and "~~" not in verify

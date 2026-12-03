@@ -9,14 +9,14 @@ FM = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
 
 
 def load_queue():
-    """`scripts/verify_queue.py` loaded by its path, under the module name `augment_queue`.
+    """`scripts/sweep_queue.py` loaded by its path, under the module name `augment_queue`.
 
-    The generators load it this way, rather than with `import verify_queue`, so the
+    The generators load it this way, rather than with `import sweep_queue`, so the
     module is the same object wherever they run from and no import-path order matters."""
     import importlib.util
     mod = sys.modules.get("augment_queue")
     if mod is None:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify_queue.py")
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sweep_queue.py")
         spec = importlib.util.spec_from_file_location("augment_queue", path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules["augment_queue"] = mod
@@ -153,7 +153,7 @@ def skills_root(root, config=None):
 def undecided_folders(root, config):
     """Folders no scope rule has ruled on, as (path, .md count), at any depth.
 
-    The decision list VERIFY works: the highest folder that is undecided and has no
+    The decision list SWEEP works: the highest folder that is undecided and has no
     rule anywhere inside it, so engaging with one subfolder takes the whole tree off
     the list. That is what makes the list drain to empty and stay there, and it is
     why a genuinely new folder stands out at the next sweep without the system

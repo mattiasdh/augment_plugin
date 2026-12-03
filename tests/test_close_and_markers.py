@@ -1,4 +1,4 @@
-"""run_marker.py, note_record.py, verify_close.py, the runner's validated append, and restyle's ledger writes."""
+"""run_marker.py, note_record.py, sweep_close.py, the runner's validated append, and restyle's ledger writes."""
 import json
 import os
 import subprocess
@@ -31,7 +31,7 @@ def ledger_lines(v):
     return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
-def markers(v, kind="verify_run"):
+def markers(v, kind="sweep_run"):
     return [e for e in ledger_lines(v) if e.get("kind") == kind]
 
 
@@ -95,7 +95,7 @@ def test_run_marker_cli_one_shape(tmp_vault):
             "--field", "items=3", "--phases", '{"queue": "done"}')
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.strip() == "verify-run-2026-12-03"
-    e = markers(tmp_vault)[-1]
+    e = markers(tmp_vault, "verify_run")[-1]
     assert e["kind"] == "verify_run" and e["ran"] == "2026-12-03 10:30" and "date" not in e
     assert e["summary"] == "weekly" and e["items"] == 3 and e["phases"] == {"queue": "done"}
     assert ledger.validate(e) == []
@@ -198,7 +198,7 @@ def test_restyle_refuses_a_queue_the_profile_would_refuse(tmp_vault):
     assert hist.read_bytes() == before
 
 
-# ---- verify_close.py ----
+# ---- sweep_close.py ----
 
 def setup_remote(v, tmp_path):
     remote = tmp_path / "remote.git"
@@ -242,7 +242,7 @@ def seed_defect(v):
 
 
 def close(v, *args, **kw):
-    return run("verify_close.py", v, "--summary", "weekly sweep", *args, **kw)
+    return run("sweep_close.py", v, "--summary", "weekly sweep", *args, **kw)
 
 
 def head_message(v):
@@ -261,10 +261,10 @@ def test_close_pushes_branch(closable):
     after = remote_head(remote_of(closable))
     assert after != before and after == git(closable, "rev-parse", "HEAD").strip()
     msg = head_message(closable)
-    assert msg.startswith("VERIFY ") and ": weekly sweep" in msg.splitlines()[0]
+    assert msg.startswith("SWEEP ") and ": weekly sweep" in msg.splitlines()[0]
     assert msg.splitlines()[1] == "" and msg.splitlines()[2] == "Claude-Session: https://example.com/s/1"
     (m,) = markers(closable)
-    assert m["id"].startswith("verify-run-") and m["summary"] == "weekly sweep" and "date" not in m
+    assert m["id"].startswith("sweep-run-") and m["summary"] == "weekly sweep" and "date" not in m
     assert "accepted_defects" not in m
     assert git(closable, "status", "--porcelain").strip() == ""
     assert not (closable / ledger.LOCK).exists()
@@ -297,7 +297,7 @@ def test_close_accept_defect_recorded(closable):
     (acc,) = m["accepted_defects"]
     assert acc["defect"].startswith("dangling relationship link [[another-concept]]")
     assert acc["reason"] == "the target is minted next week"
-    assert head_message(closable).startswith("VERIFY ")
+    assert head_message(closable).startswith("SWEEP ")
     assert remote_head(remote_of(closable)) == git(closable, "rev-parse", "HEAD").strip()
 
 
@@ -382,7 +382,7 @@ def test_close_refuses_without_a_reachable_remote_unless_no_push(closable):
     r = close(closable, "--no-push")
     assert r.returncode == 0, r.stdout + r.stderr
     assert len(markers(closable)) == 1
-    assert head_message(closable).startswith("VERIFY ")
+    assert head_message(closable).startswith("SWEEP ")
 
 
 def test_close_no_push_commits_only(closable):
@@ -390,7 +390,7 @@ def test_close_no_push_commits_only(closable):
     r = close(closable, "--no-push")
     assert r.returncode == 0, r.stdout + r.stderr
     assert remote_head(remote_of(closable)) == before
-    assert head_message(closable).startswith("VERIFY ")
+    assert head_message(closable).startswith("SWEEP ")
 
 
 def test_close_pushes_to_a_named_branch(closable):
@@ -434,9 +434,9 @@ def test_close_stages_frontmatter_edits_and_new_wiki_files_only(closable):
 
 def test_close_archives_resolved_queue_items(closable):
     q = closable / "augment_wiki" / "verify-queue.md"
-    run("verify_queue.py", closable, "add", "--type", "Q", "--text", "a question", "--ask", "decide", check=True)
-    qid = run("verify_queue.py", closable, "list", check=True).stdout.split("|")[0].strip().lstrip("- ").strip()
-    run("verify_queue.py", closable, "resolve", qid, "--note", "done", check=True)
+    run("sweep_queue.py", closable, "add", "--type", "Q", "--text", "a question", "--ask", "decide", check=True)
+    qid = run("sweep_queue.py", closable, "list", check=True).stdout.split("|")[0].strip().lstrip("- ").strip()
+    run("sweep_queue.py", closable, "resolve", qid, "--note", "done", check=True)
     commit(closable, "queue work")
     git(closable, "push", "-q", "origin", "HEAD:main")
     r = close(closable)
@@ -445,8 +445,8 @@ def test_close_archives_resolved_queue_items(closable):
 
 
 def test_close_help_and_usage(closable):
-    assert run("verify_close.py", "--help").returncode == 0
-    r = run("verify_close.py", closable)          # no --summary
+    assert run("sweep_close.py", "--help").returncode == 0
+    r = run("sweep_close.py", closable)          # no --summary
     assert r.returncode == 2
 
 
@@ -694,7 +694,7 @@ def test_note_record_wiki_dry_run_leaves_the_note_alone(tmp_vault):
 def test_close_id_writes_the_marker_under_that_id(closable):
     commit_note(closable, "notes/_inbox/fm2.md", "# T\n\nBody.\n")
     (closable / "notes" / "_inbox" / "fm2.md").write_text("---\ntags: [y]\n---\n# T\n\nBody.\n", encoding="utf-8")
-    r = run("run_marker.py", closable, "verify", "--next-id", check=True)
+    r = run("run_marker.py", closable, "sweep", "--next-id", check=True)
     rid = r.stdout.strip()
     r = close(closable, "--no-push", "--id", rid)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -709,7 +709,7 @@ def test_close_id_refuses_a_taken_or_malformed_id(closable):
     commit(closable, "an earlier sweep")
     r = close(closable, "--no-push", "--id", "verify-run-2026-12-01")
     assert r.returncode == 1 and "already in the ledger" in r.stdout
-    assert len(markers(closable)) == 1
+    assert len(markers(closable, "verify_run")) == 1
 
 
 def test_close_merge_refused_by_a_dirty_file_does_not_advise_abort(closable, tmp_path):
