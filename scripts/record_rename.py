@@ -62,6 +62,7 @@ them). Paths are compared and written in Unicode NFC. Freshness is the caller's 
     python3 record_rename.py <vault> 'OLD => NEW' [--edited]
     python3 record_rename.py <vault> --deleted OLD [--keep|--rebuild|--supersede]
     python3 record_rename.py <vault> --restore PATH
+    python3 record_rename.py <vault> --repoint OLD [--auto --run ID]
     python3 record_rename.py <vault> --from-detect [--auto --run ID]
 
 Quote the arrow: an unquoted `=>` is read by the shell as `=` and a redirection that
@@ -72,7 +73,7 @@ usage error.
 Importable: `find_citing(index, source_id)`, `rewrite_citations(note_path, old_base,
 new_base)`, `rewrite_text(text, old_base, new_base)`, `exceptional(deleted_ids, index,
 config)`, `signal_lines(reasons, commit, paths)`, `record_pair`, `record_deletion`,
-`record_restore`, `from_detect`.
+`record_restore`, `record_repoint`, `from_detect`.
 """
 import _cli
 import datetime, os, re, shlex, subprocess, sys
@@ -357,7 +358,7 @@ def record_deletion(vault, old, choice="keep", auto=False, run=None):
     state = current_state(vault)
     o = _source(state, old)
     if o.get("status") == "deleted":
-        return [f"already recorded: {old} deleted"]
+        return _apply_choice(vault, state, old, choice, auto, run)
     if o.get("status") == "renamed":
         raise Refused(f"{old} is recorded as renamed to {o.get('renamed_to')}, not deleted")
     if o.get("status") not in ("processed", "excluded"):
@@ -371,23 +372,124 @@ def record_deletion(vault, old, choice="keep", auto=False, run=None):
     citing, skipped = _citing(vault, state, old)
     out = [f"RECORDED  DELETED  {old}  ({choice}: {len(citing)} citing note(s))"]
     for w in citing:
-        cur = ledger.current_entry(vault, w) or {}
-        if choice == "keep":
-            over = {"keep_citation": sorted({nfc(k) for k in cur.get("keep_citation") or []} | {old})}
-            note = f"source {old} deleted; citation kept as a record of what was read"
-        elif choice == "rebuild":
-            over = {"status": "#stale", "stale_reason": f"source deleted {d}: {old}; rebuild without it."}
-            note = f"source {old} deleted; marked #stale to rebuild without it"
-        else:
-            log = list(cur.get("flag_log") or []) + [{"date": d, "fault": "source-deleted", "source": old,
-                                                      "action": "supersede"}]
-            over = {"status": "#flagged", "flags": int(cur.get("flags") or 0) + 1, "flag_log": log}
-            note = f"source {old} deleted; flagged for supersession"
-        entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
+        entries.append(_choice_entry(vault, w, old, choice, auto, run, d))
         out.append(f"  {choice} {w}")
     out += [f"  skipped {w}: cited, but no ledger entry and no file" for w in skipped]
     _write(vault, entries, [])
     return out
+
+
+def _choice_entry(vault, w, old, choice, auto, run, d):
+    """The citing note's ledger line carrying the deletion choice for `old`."""
+    cur = ledger.current_entry(vault, w) or {}
+    if choice == "keep":
+        over = {"keep_citation": sorted({nfc(k) for k in cur.get("keep_citation") or []} | {old})}
+        note = f"source {old} deleted; citation kept as a record of what was read"
+    elif choice == "rebuild":
+        over = {"status": "#stale", "stale_reason": f"source deleted {d}: {old}; rebuild without it."}
+        note = f"source {old} deleted; marked #stale to rebuild without it"
+    else:
+        log = list(cur.get("flag_log") or []) + [{"date": d, "fault": "source-deleted", "source": old,
+                                                  "action": "supersede"}]
+        over = {"status": "#flagged", "flags": int(cur.get("flags") or 0) + 1, "flag_log": log}
+        note = f"source {old} deleted; flagged for supersession"
+    return ledger.wiki_entry(vault, w, note, auto, run, **over)
+
+
+def _lacks_choice(cur, old, choice):
+    if choice == "keep":
+        return old not in {nfc(k) for k in cur.get("keep_citation") or []}
+    if choice == "rebuild":
+        return not (cur.get("status") == "#stale" and old in str(cur.get("stale_reason", "")))
+    return not any(isinstance(f, dict) and f.get("source") == old and f.get("fault") == "source-deleted"
+                   for f in cur.get("flag_log") or [])
+
+
+def _apply_choice(vault, state, old, choice, auto, run):
+    """The choice for a deletion already recorded: applied to the citing notes that lack it."""
+    d = today()
+    citing, _ = _citing(vault, state, old)
+    todo = [w for w in citing if _lacks_choice(ledger.current_entry(vault, w) or {}, old, choice)]
+    if not todo:
+        return [f"already recorded: {old} deleted"]
+    out = [f"RECORDED  DELETED  {old}  (already deleted; {choice} applied to {len(todo)} citing note(s))"]
+    entries = []
+    for w in todo:
+        entries.append(_choice_entry(vault, w, old, choice, auto, run, d))
+        out.append(f"  {choice} {w}")
+    _write(vault, entries, [])
+    return out
+
+
+def live_target(state, old):
+    """Follow `renamed_to` from a renamed source to its live entry; Refused on a cycle or dead end."""
+    seen, cur, chain = {old}, state.get(old), [old]
+    while cur is not None and cur.get("status") == "renamed":
+        nxt = nfc(str(cur.get("renamed_to", "")))
+        if not nxt or nxt in seen:
+            raise Refused(f"rename chain from {old} loops or has no target ({' => '.join(chain)})")
+        seen.add(nxt)
+        chain.append(nxt)
+        cur = state.get(nxt)
+    if cur is None or cur.get("status") in RETIRED:
+        raise Refused(f"rename chain from {old} dead-ends at {chain[-1]}, which is "
+                      f"{'not in the ledger' if cur is None else cur.get('status')}")
+    return chain[-1], chain[:-1]
+
+
+def record_repoint(vault, old, auto=False, run=None):
+    """Repoint the notes still citing a renamed source to its live path; the lines to print."""
+    old = clean(old)
+    state = current_state(vault)
+    o = _source(state, old)
+    if o.get("status") != "renamed":
+        raise Refused(f"{old} has status {o.get('status')!r}; --repoint is for a source recorded renamed")
+    live, hops = live_target(state, old)
+    le = state[live]
+    d = today()
+    entries, files, out = [], [], []
+    lb = base(live)
+    for w in find_citing(state, old):
+        if not (w in state or os.path.exists(os.path.join(vault, w))):
+            continue
+        cur = ledger.current_entry(vault, w) or {}
+        cited = [c for c in cur.get("compiled_from") or []
+                 if isinstance(c, dict) and nfc(str(c.get("source", ""))) in hops]
+        n, path = 0, os.path.join(vault, w)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                data = f.read()
+            for h in hops:
+                if base(h) != lb:
+                    data, k = _rewrite_bytes(data, base(h), lb)
+                    n += k
+            if n:
+                files.append((path, data))
+        if not cited and not n:
+            continue
+        changed = any(c.get("hash") and le.get("hash") and c.get("hash") != le.get("hash") for c in cited)
+        cf, seen = [], set()
+        for c in cur.get("compiled_from") or []:
+            if isinstance(c, dict) and nfc(str(c.get("source", ""))) in hops:
+                c = dict(c, source=live, **({"hash": le["hash"]} if le.get("hash") else {}))
+            key = c.get("source") if isinstance(c, dict) else c
+            if key in seen:
+                continue
+            seen.add(key)
+            cf.append(c)
+        keep = [k for k in cur.get("keep_citation") or [] if nfc(k) not in hops]
+        over = {"compiled_from": cf, "keep_citation": keep or None,
+                "rewrote": {"from": base(old), "to": lb, "count": n}}
+        if changed:
+            over.update(status="#stale", stale_reason=f"citation repointed {old} => {live} {d}, hash "
+                                                      "differs from the one compiled from. Rebuild queued.")
+        note = f"citation repointed: {old} => {live}" + (f"; {n} citation occurrence(s) rewritten" if n else "")
+        entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
+        out.append(f"  repointed {w} (text: {n})" + ("  marked #stale" if changed else ""))
+    if not entries:
+        return [f"nothing to repoint: no note still cites {old}"]
+    _write(vault, entries, files)
+    return [f"RECORDED  REPOINT  {old} => {live}"] + out
 
 
 def record_restore(vault, path, auto=False, run=None):
@@ -585,7 +687,7 @@ def main():
         usage("the first argument is the vault path")
     vault, rest = args[0], args[1:]
     opts = {"edited": False, "auto": False, "from-detect": False, "no-post": False}
-    choice, run, deleted, restore, pos = None, None, None, None, []
+    choice, run, deleted, restore, repoint, pos = None, None, None, None, None, []
     i = 0
     while i < len(rest):
         a = rest[i]
@@ -595,12 +697,18 @@ def main():
             if choice and choice != a[2:]:
                 usage("give one of --keep, --rebuild, --supersede")
             choice = a[2:]
-        elif a in ("--run", "--deleted", "--restore"):
+        elif a in ("--run", "--deleted", "--restore", "--repoint"):
             if i + 1 >= len(rest):
                 usage(f"{a} needs a value")
             i += 1
-            run, deleted, restore = ((rest[i], deleted, restore) if a == "--run" else
-                                     (run, rest[i], restore) if a == "--deleted" else (run, deleted, rest[i]))
+            if a == "--run":
+                run = rest[i]
+            elif a == "--deleted":
+                deleted = rest[i]
+            elif a == "--restore":
+                restore = rest[i]
+            else:
+                repoint = rest[i]
         elif a.startswith("--"):
             usage(f"unknown option {a!r}")
         else:
@@ -614,9 +722,9 @@ def main():
         usage("--auto needs --run ID, the run its lines are grouped under")
     if len(pos) == 1 and " => " in pos[0]:
         pos = [pos[0].split(" => ", 1)[0], "=>", pos[0].split(" => ", 1)[1]]
-    modes = [bool(pos), deleted is not None, restore is not None, opts["from-detect"]]
+    modes = [bool(pos), deleted is not None, restore is not None, repoint is not None, opts["from-detect"]]
     if sum(modes) != 1:
-        usage("give exactly one of: OLD => NEW, --deleted OLD, --restore PATH, --from-detect")
+        usage("give exactly one of: OLD => NEW, --deleted OLD, --restore PATH, --repoint OLD, --from-detect")
     if pos and (len(pos) != 3 or pos[1] != "=>"):
         usage("a rename is given as 'OLD' '=>' 'NEW'")
     if choice and deleted is None:
@@ -631,6 +739,8 @@ def main():
             lines = record_pair(vault, pos[0], pos[2], opts["edited"], auto, run)
         elif deleted is not None:
             lines = record_deletion(vault, deleted, choice or "keep", auto, run)
+        elif repoint is not None:
+            lines = record_repoint(vault, repoint, auto, run)
         else:
             lines = record_restore(vault, restore, auto, run)
         if not opts["from-detect"]:

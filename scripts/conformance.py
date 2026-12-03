@@ -52,11 +52,12 @@ documents link syntax in backticks is not misread as asserting the link; the
 `further_sources:` anchor check runs on content notes only, never the dashboards.
 """
 import _cli
-import datetime, glob, json, os, re, sys
+import datetime, glob, json, os, re, shlex, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _gen_util import split_note, links_in, load_config, scope_of, source_path
 
 ROOT = _cli.vault_arg()
+VAULT = os.path.abspath(ROOT)
 IDX = os.path.join(ROOT, "augment_wiki/index.jsonl")
 LINK_TYPES = {"related", "example_of", "contradicts"}   # CONTRACT §7; was five until 2026-09-12
 WIKI_STATUS = {"#current", "#stale", "#flagged", "#contested", "#superseded"}
@@ -624,14 +625,13 @@ def main():
         return out
     for e in note_entries:
         for b, (sp, st) in retired_cited(e).items():
+            q = shlex.quote
             if st == "renamed":
-                to = (byid.get(sp) or {}).get("renamed_to")
-                fix = (f"record_rename.py <vault> '{sp}' '=>' '{to}'" if to
-                       else f"record_rename.py <vault> '{sp}' '=>' '<new path>'")
-                findings.append(f"cites a retired source, {sp} (status renamed): {e['id']}; fix: {fix}")
+                findings.append(f"cites a retired source, {sp} (status renamed): {e['id']}; fix: "
+                                f"record_rename.py {q(VAULT)} --repoint {q(sp)}")
             elif st == "deleted":
                 findings.append(f"cites a retired source, {sp} (status deleted, no keep mark): "
-                                f"{e['id']}; fix: record_rename.py <vault> --deleted '{sp}' "
+                                f"{e['id']}; fix: record_rename.py {q(VAULT)} --deleted {q(sp)} "
                                 "--keep|--rebuild|--supersede")
 
     # per-note conformance

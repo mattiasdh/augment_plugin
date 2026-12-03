@@ -592,3 +592,37 @@ def test_undo_prints_reversing_commands(tmp_repo_vault):
     assert last(tmp_repo_vault, SOURCE_ID)["status"] == "processed"
     assert last(tmp_repo_vault, other)["status"] == "processed"
     assert "keep_citation" not in last(tmp_repo_vault, NOTE_ID)
+
+
+def _rename_by_ledger_only(vault):
+    """Record the rename in the ledger without repointing the citing note (the legacy state)."""
+    src = ledger.current_entry(vault, SOURCE_ID)
+    ledger.append(vault, [dict(src, status="renamed", renamed_to=NEW_ID),
+                          dict(src, id=NEW_ID, status="processed")])
+    (vault / SOURCE_ID).rename(vault / NEW_ID)
+
+
+def test_repoint_rewrites_citation_and_text(tmp_repo_vault):
+    v = tmp_repo_vault
+    (v / NOTE_ID).write_text(CITING_NOTE, encoding="utf-8")
+    _rename_by_ledger_only(v)
+    out = rr(v, "--repoint", SOURCE_ID, "--no-post")
+    assert out.returncode == 0, out.stdout + out.stderr
+    e = ledger.current_entry(v, NOTE_ID)
+    assert [c["source"] for c in e["compiled_from"]] == [NEW_ID]
+    assert e["rewrote"]["from"] == "sample-source" and e["rewrote"]["count"] > 0
+    assert "[[renamed-source]]" in (v / NOTE_ID).read_text(encoding="utf-8")
+    again = rr(v, "--repoint", SOURCE_ID, "--no-post")
+    assert again.returncode == 0 and "nothing to repoint" in again.stdout
+
+
+def test_deleted_applies_choice_to_recorded_deletion(tmp_repo_vault):
+    v = tmp_repo_vault
+    src = ledger.current_entry(v, SOURCE_ID)
+    ledger.append(v, [dict(src, status="deleted", deleted="2026-09-01")])
+    (v / SOURCE_ID).unlink()
+    out = rr(v, "--deleted", SOURCE_ID, "--keep", "--no-post")
+    assert out.returncode == 0 and out.stdout.startswith("RECORDED"), out.stdout
+    assert ledger.current_entry(v, NOTE_ID)["keep_citation"] == [SOURCE_ID]
+    again = rr(v, "--deleted", SOURCE_ID, "--keep", "--no-post")
+    assert "already recorded" in again.stdout
