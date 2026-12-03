@@ -542,7 +542,7 @@ def main():
                 if ln.startswith("augment:"):
                     aug = ln
         if "#processed" not in aug:
-            advisories.append(f"index says #processed, source's augment: does not: {i}")
+            advisories.append(f"index says #processed, source's augment: does not: {i}; fix: sync_source_state.py")
         # The `wiki:` backlink line mirrors `produced` the way the tag does, and is
         # kept in step by sync_source_state.py; a disagreement is a sync not yet run.
         want = sorted({os.path.splitext(os.path.basename(p))[0]
@@ -606,9 +606,38 @@ def main():
         if len(d) == 3 and d[1] in CONTENT_TYPES and p not in entry_ids:
             findings.append(f"note file with no index entry: {p}")
 
+    # retired citations (defect). A source recorded `renamed` or `deleted` is no
+    # longer the file a note was built from: a renamed path always needs the note
+    # repointed, a deleted one needs a decision (keep, rebuild, supersede). A kept
+    # citation of a deleted source is the record of what was read and is clean.
+    def retired_cited(e):
+        """{source basename: (path, status)} for the retired sources e still cites."""
+        out = {}
+        keep = set(e.get("keep_citation") or [])
+        for c in e.get("compiled_from", []):
+            sp = c["source"] if isinstance(c, dict) else c
+            st = (byid.get(sp) or {}).get("status")
+            if st == "renamed" or (st == "deleted" and sp not in keep):
+                out[os.path.splitext(os.path.basename(sp))[0]] = (sp, st)
+            elif st == "deleted":
+                out[os.path.splitext(os.path.basename(sp))[0]] = (sp, "kept")
+        return out
+    for e in note_entries:
+        for b, (sp, st) in retired_cited(e).items():
+            if st == "renamed":
+                to = (byid.get(sp) or {}).get("renamed_to")
+                fix = (f"record_rename.py <vault> '{sp}' '=>' '{to}'" if to
+                       else f"record_rename.py <vault> '{sp}' '=>' '<new path>'")
+                findings.append(f"cites a retired source, {sp} (status renamed): {e['id']}; fix: {fix}")
+            elif st == "deleted":
+                findings.append(f"cites a retired source, {sp} (status deleted, no keep mark): "
+                                f"{e['id']}; fix: record_rename.py <vault> --deleted '{sp}' "
+                                "--keep|--rebuild|--supersede")
+
     # per-note conformance
     for e in note_entries:
         path = e["id"]
+        retired_b = retired_cited(e)    # reported above, so the text checks stay quiet
         full = os.path.join(ROOT, path)
         if not os.path.exists(full):
             continue
@@ -670,16 +699,16 @@ def main():
 
         # Source: citations + sources: entries -> source files
         for s in re.findall(r"^\s*Source: \[\[([^\]|]+)\]\]", body, flags=re.M):
-            if s not in src_base:
+            if s not in src_base and s not in retired_b:
                 findings.append(f"Source citation not a source file [[{s}]]: {path}")
         for s in cited:
-            if s not in src_base:
+            if s not in src_base and s not in retired_b:
                 findings.append(f"sources: entry not a source file [[{s}]]: {path}")
 
         # ## Decisions lines -> source files
         if "## Decisions" in body:
             for s in re.findall(r"\[\[([^\]|#]+)\]\]", body.split("## Decisions", 1)[1]):
-                if s not in src_base:
+                if s not in src_base and s not in retired_b:
                     findings.append(f"decision citation not a source file [[{s}]]: {path}")
 
     # `sources:` against the index's `compiled_from` (advisory). The index is
@@ -699,9 +728,10 @@ def main():
         # splitext over it truncates any target containing a dot (a citation like
         # "Author. Title, Subtitle" loses everything after the first dot), which
         # produced a false divergence on nine notes.
-        shown = set(links_in(fm_.get("sources")))
+        gone = set(retired_cited(e))     # a retired citation is its own finding
+        shown = set(links_in(fm_.get("sources"))) - gone
         built = {os.path.basename(c["source"] if isinstance(c, dict) else c)[:-3]
-                 for c in e.get("compiled_from", [])}
+                 for c in e.get("compiled_from", [])} - gone
         if shown != built:
             miss = sorted(built - shown) or sorted(shown - built)
             advisories.append(f"sources: diverges from the index compiled_from ({miss}): {e['id']}")
@@ -772,10 +802,16 @@ def main():
     # Advisory so an unattended cycle still completes, but it heads the sweep:
     # re-record what was lost, then acknowledge the commit (ledger_guard.py).
     try:
-        from ledger_guard import losses
-        for c, p, k in losses(ROOT, 200):
+        from ledger_guard import losses, depth
+        lost = losses(ROOT, 200)
+        note = ""
+        if lost:
+            n, m = depth(ROOT, 200)
+            if m:
+                note = f" (checked {n} commits; {m} parents missing: shallow clone)"
+        for c, p, k in lost:
             advisories.insert(0, f"LEDGER LOSS, {k} history line(s) of parent {p[:7]} "
-                                 f"missing after commit (run ledger_guard.py): {c[:7]}")
+                                 f"missing after commit (run ledger_guard.py){note}: {c[:7]}")
     except Exception:
         pass    # no git here: nothing to compare against
 
@@ -788,6 +824,7 @@ def main():
         SHOW = 5
         def kind(a):
             """The advisory's class: its message with the file and every date removed."""
+            a = re.sub(r"; fix: .*$", "", a)
             return re.sub(r"\d", "#", a.rsplit(": ", 1)[0])
         groups = {}
         for a in advisories:
