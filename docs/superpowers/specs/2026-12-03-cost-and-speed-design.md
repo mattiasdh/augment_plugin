@@ -1,6 +1,6 @@
 # Cost and speed: a conducted night, a daily briefing that asks, and reads that query
 
-Date: 2026-12-03. Owner: mdh. Project 3 of 4 (reliability, rules alignment, cost and speed, promotion to aa). Builds on the ledger-reliability release (v2026-12-03 Rev. A): every write goes through `scripts/ledger.py` and the commands it brought (`record_rename.py`, `verify_queue.py`, `verify_close.py`, `run_marker.py`, `note_record.py`, `observe.py`).
+Date: 2026-12-03. Owner: mdh. Status: approved by mdh 2026-12-03. Project 3 of 4 (reliability, rules alignment, cost and speed, promotion to aa). Builds on the ledger-reliability release (v2026-12-03 Rev. A): every write goes through `scripts/ledger.py` and the commands it brought (`record_rename.py`, `verify_queue.py`, `verify_close.py`, `run_marker.py`, `note_record.py`, `observe.py`).
 
 ## Intent
 
@@ -65,9 +65,10 @@ At the same time the owner wants the weekly sweep's work to move into the night:
 `night_plan.py <vault> [--json] [--force-full]` reads, without writing: `detect_changes --json`, the unindexed `#to-process` backlog, stale notes past threshold, `history.pending/` and `usage.pending/`, the restyle queue status, unapplied ticks in recent briefings (§4), memory findings (`gen_memory_index --check`), and the date. It prints a plan: for each phase, run or skip and why.
 
 - **Vault phases run** when their input exists: fold (pending files), record (any drift, missing, rename, reappeared), consolidate (backlog), rebuild (stale), restyle (pending), memory (findings), apply-ticks (ticks found).
-- **Convergence (phase 6)** runs when notes were compiled in the last 7 days, or on the weekly full night.
+- **Convergence (phase 6)** runs every night on Sonnet with a fixed slice of **7** candidates (from 20), decided by mdh: a steady, cheaper burn-down. Its other parts (alias backfill, near-duplicate and contradiction detection, the decay lane, chronic-rebuild flagging) run in the same subagent with their existing bounds.
+- **Standing backlog that is not work:** sources the person deliberately held (a queue item holds them, or they are tagged held) do not wake the consolidate phase; only unprocessed sources nobody has ruled on do.
 - **A full night** runs every phase once a week (the day is a config value, default Sunday) and on `--force-full`, so slow drifts surface even in a quiet week.
-- **Always run:** compaction and conformance (cheap scripts), the report, the briefing, the run marker.
+- **Always run:** compaction and conformance (cheap scripts), convergence (slice 7), the report, the briefing, the run marker. A quiet night is therefore: scripts, one Sonnet convergence subagent, the ranking subagent when the queue changed, the briefing.
 
 ### 2. The conductor: `skills/dream/SKILL.md`
 
