@@ -13,7 +13,8 @@ together, so a source is never left with a backlink and no status:
 
 What the script does to the `augment:` line already there:
   - consistent with the index (same tags, whatever the quoting): left byte for byte;
-  - `#processed #linked` / `#processed #unlinked` but the wrong one: corrected;
+  - any other value whose first tag is `#processed` (the wrong linkage, a bare `#processed`,
+    an extra tag after it): the system's own form, corrected;
   - any other status (`#excluded`, `#to-process`, ...): the person's declaration, never
     overwritten. Printed as `CONFLICT <path> augment: <value> vs index processed`, for the
     sweep to settle; the `wiki:` line is still mirrored from the index.
@@ -45,7 +46,6 @@ _DECL = re.compile(rb"^(Status|augment|wiki|created|updated|assisted_by):")
 _WIKI = re.compile(rb"^wiki:")
 _AUG = re.compile(rb"^augment:")
 _BOM = b"\xef\xbb\xbf"
-_LINKAGE = ("#linked", "#unlinked")
 
 
 def slug(note_id):
@@ -73,7 +73,7 @@ def rewrite_state(raw, aug, desired):
     """(new raw, conflict): `raw` with `augment:` set to `aug` and `wiki:` to `desired`.
 
     `desired` is a full `wiki: [...]` line or None (removes the line). On a conflict (an
-    augment line carrying a status other than the two processed forms) that line is kept
+    augment line whose first tag is not `#processed`) that line is kept
     byte for byte, `wiki:` is still mirrored, and `conflict` is the line's value, else None.
     Raises ValueError when a BOM leads a body line, since no block can go above it cleanly.
     The body is never touched.
@@ -121,7 +121,7 @@ def rewrite_state(raw, aug, desired):
         have = _tags(block[a])
         if have == aug.split():
             pass
-        elif len(have) == 2 and have[0] == "#processed" and have[1] in _LINKAGE:
+        elif have and have[0] == "#processed":
             block[a] = f'augment: "{aug}"'.encode("utf-8") + (b"\r" if block[a].endswith(b"\r") else b"")
         else:
             conflict = block[a][len(b"augment:"):].rstrip(b"\r").decode("utf-8", "replace").strip()

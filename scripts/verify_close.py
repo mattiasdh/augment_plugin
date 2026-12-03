@@ -2,7 +2,7 @@
 """Close a weekly sweep: regenerate, check, archive, mark the run, commit and push.
 
     python3 verify_close.py <vault> --summary TEXT [--branch main] [--trailer TEXT ...]
-            [--accept-defect TEXT ...] [--no-push | --no-commit]
+            [--accept-defect TEXT ...] [--id RUN_ID] [--no-push | --no-commit]
 
 The steps run in this order, and a sweep that stops early leaves a valid working tree and
 no marker, never half a close:
@@ -24,8 +24,10 @@ no marker, never half a close:
  3. `verify_queue.py archive`: resolved queue items leave the live queue for the archive.
  4. The set to stage is computed now (see 6). When it is empty the sweep wrote nothing the
     plugin owns: exit 0, "nothing to commit", no marker, no commit.
- 5. The `verify_run` marker (`ledger.run_marker` + `ledger.append`: id `verify-run-<date>`,
-    `ran`, `summary`, `accepted_defects` if any), then compaction again and one more run of the
+ 5. The `verify_run` marker (`ledger.run_marker` + `ledger.append`: id `verify-run-<date>`, or
+    exactly `--id RUN_ID`, the id the sweep fixed with `run_marker.py <vault> verify --next-id`
+    and stamped on its writes, refused before anything runs when malformed (exit 2) or already in
+    the ledger (exit 1); `ran`, `summary`, `accepted_defects` if any), then compaction again and one more run of the
     verify-queue header generator, which reads the latest marker.
  6. Commit `VERIFY YYYY-MM-DD: <summary>`, a blank line, then the trailer lines. The close
     refuses to start when the index already holds staged paths. It stages every change under
@@ -38,14 +40,16 @@ no marker, never half a close:
     under `notes/` only a tracked note whose change is frontmatter alone (same `hash_source`
     content hash as in HEAD), while a note with its body edited is printed `left for you: <path>
     (body edited)`, a deleted or moved one `(deleted or moved)`, and never staged; any other
-    new note, and anything outside those trees (`.obsidian/`, say), is never staged. The staged paths are
-    printed and exactly that set is committed. It refuses when `augment_wiki/.ledger.lock` or
+    new note, and anything outside those trees (`.obsidian/`, say), is never staged. The staged paths
+    are added literally (never read as globs), printed, and exactly that set is committed. It refuses when `augment_wiki/.ledger.lock` or
     any other `*.lock` would be part of it.
  7. Push `HEAD` to `origin <branch>` (default `main`, the vault's rule; a session pinned to
     another branch passes it). A rejected push fetches that branch, merges it with
     `git merge --no-edit FETCH_HEAD` (never a rebase, never a force) and tries again, up to 4
     pushes in all. A merge conflict stops with exit 1 and leaves the merge for the person,
-    with `git merge --abort` as the way back. After a pushed close the working tree equals the
+    with `git merge --abort` as the way back; a merge git refuses before starting (a file the
+    close leaves uncommitted, which the remote also changed) stops with exit 1 and git's own
+    message naming the files, with nothing to abort. After a pushed close the working tree equals the
     pushed HEAD; what a merge brought in (pending files, say) is folded by the next compaction.
     `--no-push` stops after the commit.
 
@@ -61,7 +65,7 @@ inside a value also starts a new line, so one quoted text can carry the whole bl
 Exit 0 closed (or nothing to commit), 1 refused or stopped (the reason is printed), 2 usage.
 """
 import _cli
-import argparse, datetime, json, os, subprocess, sys
+import argparse, datetime, json, os, re, subprocess, sys
 _cli.help_guard()
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -382,7 +386,7 @@ def commit(vault, summary, trailers, day):
     if not stage:
         say("verify_close: nothing to stage after the marker; not committing.")
         return 1
-    r = git(vault, "add", "--", *stage)
+    r = git(vault, "--literal-pathspecs", "add", "--", *stage)     # a path is a name, never a glob
     if r.returncode != 0:
         say("verify_close: git add failed:\n" + r.stderr.strip())
         return 1
@@ -417,8 +421,13 @@ def push(vault, branch):
             return 1
         m = git(vault, "merge", "--no-edit", "FETCH_HEAD")
         if m.returncode != 0:
-            say("verify_close: merging origin/" + branch + " conflicted. The merge is left in place for you to resolve;")
-            say("  to go back to the committed close: git merge --abort")
+            if git(vault, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+                say("verify_close: merging origin/" + branch + " conflicted. The merge is left in place for you to resolve;")
+                say("  to go back to the committed close: git merge --abort")
+            else:
+                say("verify_close: git refused to merge origin/" + branch + " before starting, so nothing was merged "
+                    "and the close stays committed locally. Commit or set aside the files it names below "
+                    "(edits the close does not commit), then fetch, merge and push:")
             say((m.stdout + m.stderr).strip())
             return 1
         say(f"merged origin/{branch} (no rebase); pushing again")
@@ -437,6 +446,7 @@ def main(argv=None):
     ap.add_argument("--accept-defect", action="append", default=[], dest="accept")
     ap.add_argument("--no-push", action="store_true")
     ap.add_argument("--no-commit", action="store_true")
+    ap.add_argument("--id", dest="run_id")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
@@ -449,12 +459,20 @@ def main(argv=None):
         if split_accept(a) is None:
             say(f"verify_close: --accept-defect {a!r} needs a reason: '<text of the defect> -- <reason>'")
             return 2
+    if args.run_id is not None and not re.fullmatch(r"verify-run-\d{4}-\d{2}-\d{2}[a-z0-9-]*", args.run_id):
+        say(f"verify_close: --id must be verify-run-<date>[suffix], got {args.run_id!r}")
+        return 2
     if not os.path.isfile(os.path.join(vault, "augment_wiki", "config.yaml")):
         say(f"verify_close: {vault} is not a vault (no augment_wiki/config.yaml)")
         return 1
     top = git(vault, "rev-parse", "--show-toplevel")
     if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(vault):
         say(f"verify_close: {vault} must be the root of its git working tree")
+        return 1
+
+    if args.run_id is not None and args.run_id in ledger._ledger_ids(vault):
+        say(f"verify_close: refused: {args.run_id} is already in the ledger; fix a new id with "
+            "run_marker.py <vault> verify --next-id")
         return 1
 
     pre = staged_paths(vault)
@@ -510,6 +528,8 @@ def main(argv=None):
         fields["accepted_defects"] = accepted
     try:
         marker = ledger.run_marker(vault, "verify", datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), **fields)
+        if args.run_id is not None:
+            marker["id"] = args.run_id
         ledger.append(vault, [marker])
     except ledger.LedgerError as e:
         say("verify_close: the ledger refused the marker:\n  " + "\n  ".join(e.problems))

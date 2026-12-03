@@ -29,7 +29,9 @@ needs `--kind`, `--hash` and `--status`.
 status, compiled_from, flags, ...) with this write's `--note`, `--auto` and `--run` stamped on.
 `--set key=value` overrides or adds any other key (`flags=2`, `status=#stale`, `compiled=2026-12-03`),
 and `--set key=null` removes it. A value is read as JSON when it parses (2, true, ["a"], {"k": 1}),
-otherwise it is the string. `--dry-run` prints the entry and writes nothing.
+otherwise it is the string. `--set status=...` also writes the note's frontmatter `status:`
+line, after the ledger line, through the same writer `record_rename.py` uses, so the two never
+disagree. `--dry-run` prints the entry and writes nothing.
 
     python3 note_record.py . source --id "notes/10-19 Practice/meeting.md" --kind note \\
         --hash 0a1b2c3d --status processed --processed 2026-12-03 \\
@@ -45,6 +47,7 @@ import argparse, json, os, sys
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
+from _note_status import write_status
 
 
 def parse_value(text):
@@ -171,6 +174,9 @@ def main(argv=None):
             for p in e.problems:
                 print(f"refused: {p}", file=sys.stderr)
             return 1
+        status = entry.get("status")
+        if args.kind == "wiki" and "status" in parse_sets(args.set) and isinstance(status, str):
+            write_status(os.path.join(args.vault, args.rel), status)    # the note says what the ledger says
     print(json.dumps(entry, ensure_ascii=False))
     return 0
 

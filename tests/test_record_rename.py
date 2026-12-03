@@ -962,3 +962,38 @@ def test_nfd_processed_source_not_listed_as_backlog(tmp_repo_vault):
     assert r.returncode == 0, r.stdout + r.stderr
     backlog = queue_text(v).split("## Declared-folder backlog (generated)")[1].split("\n## ")[0]
     assert "Métré" not in unicodedata.normalize("NFC", backlog), backlog
+
+
+# ---- final review minors ----
+
+def test_set_status_bytes_edge_cases():
+    sb = record_rename.set_status_bytes
+    assert sb(b"---\ntype: x\nstatus:\nsources: []\n---\nbody\n", "#stale") == \
+        b'---\ntype: x\nstatus: "#stale"\nsources: []\n---\nbody\n'           # an empty value keeps its newline
+    assert sb(b"---\nstatus: #current\n---\nbody\n", "#stale") == b'---\nstatus: "#stale"\n---\nbody\n'
+    assert sb(b"---\ntype:\n  - concept\nkind: y\nsources: []\n---\nb\n", "#stale") == \
+        b'---\ntype:\n  - concept\nkind: y\nstatus: "#stale"\nsources: []\n---\nb\n'
+    assert sb(b"---\nkind:\n  - y\n  - z\nsources: []\n---\nb\n", "#stale") == \
+        b'---\nkind:\n  - y\n  - z\nstatus: "#stale"\nsources: []\n---\nb\n'
+    latin = b'---\nstatus: "#current"\ntitle: caf\xe9\n---\nbody \xe9\n'
+    assert sb(latin, "#stale") == latin.replace(b'"#current"', b'"#stale"')   # not UTF-8: still written
+
+
+def test_rename_of_a_deleted_excluded_source_stays_excluded(tmp_repo_vault):
+    ex, moved = f"{FOLDER}/private.md", f"{FOLDER}/2026/private.md"
+    add_excluded(tmp_repo_vault, ex, "# Private\n\nInvented private text.\n")
+    commit(tmp_repo_vault, "excluded")
+    git(tmp_repo_vault, "rm", "-q", ex)
+    commit(tmp_repo_vault, "delete")
+    ok(tmp_repo_vault, "--deleted", ex)
+    (tmp_repo_vault / FOLDER / "2026").mkdir(parents=True)
+    (tmp_repo_vault / moved).write_text("# Private\n\nInvented private text.\n", encoding="utf-8")
+    out = ok(tmp_repo_vault, ex, "=>", moved)
+    assert "RECORDED" in out, out
+    new = last(tmp_repo_vault, moved)
+    assert new["status"] == "excluded" and "processed" not in new and ledger.validate(new) == []
+
+
+def test_from_detect_quiet_night_says_nothing_to_record(tmp_repo_vault):
+    out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
+    assert out.strip() == "nothing to record: no source renamed, deleted or back on disk", out

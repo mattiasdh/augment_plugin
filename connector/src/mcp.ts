@@ -260,7 +260,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "append_history",
-    description: "Append entries to the ledger, as augment-runner's append_history does. GitHub cannot append to a file, so they are parked as one new file in augment_wiki/history.pending/, which compact_index.py merges into history.jsonl at the next script-capable run. Each entry is an object with a string id.",
+    description: "Append entries to the ledger, as augment-runner's append_history does. GitHub cannot append to a file, so they are parked as one new file in augment_wiki/history.pending/, which compact_index.py merges into history.jsonl at the next script-capable run. Each entry must meet the write profile (schema/write-profile.json) for its kind: a source, a wiki note, a run marker (`ran`, never `date`), an event or a tooling line; one bad entry refuses the whole call, nothing is parked, and each problem is named.",
     inputSchema: { type: "object", required: ["entries"], properties: { entries: { type: "array", items: { type: "object" } } } },
     async run(a, ctx) { return w.appendHistory(ctx.repo, a.entries, ctx.now(), ctx.by); },
   },

@@ -208,3 +208,11 @@ def test_source_write_from_index(tmp_vault, monkeypatch, capsys):
     assert cli(source_write, monkeypatch, tmp_vault, "set", "--from-index") == 0
     assert b'augment: "#processed #linked"' in get(tmp_vault)
     assert "state: 1 written, 0 unchanged" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value", ['"#processed"', "#processed", '"#processed #linked #extra"'])
+def test_partial_processed_form_is_repaired_not_a_conflict(tmp_vault, capsys, value):
+    put(tmp_vault, f"---\naugment: {value}\n---\n".encode() + BODY)
+    assert sync_source_state.sync(str(tmp_vault)) == (1, 0)
+    assert get(tmp_vault) == b'---\naugment: "#processed #linked"\nwiki: ["[[sample-concept]]"]\n---\n' + BODY
+    assert "CONFLICT" not in capsys.readouterr().out

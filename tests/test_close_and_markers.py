@@ -667,3 +667,83 @@ def test_close_labels_a_deleted_note_deleted_or_moved(closable):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "left for you: notes/_inbox/gone.md (deleted or moved)" in r.stdout
     assert "body edited" not in r.stdout
+
+
+def fm_line(path, key):
+    import re
+    m = re.search(rf"^{key}:(.*?)\r?$", path.read_text(encoding="utf-8-sig"), re.M)
+    return m.group(1).strip() if m else None
+
+
+def test_note_record_wiki_set_status_writes_the_note_frontmatter(tmp_vault):
+    r = run("note_record.py", tmp_vault, "wiki", "--rel", NOTE_ID, "--note", "queued for a rebuild",
+            "--set", "status=#stale", "--set", "stale_reason=source rewritten")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert ledger_lines(tmp_vault)[-1]["status"] == "#stale"
+    assert fm_line(tmp_vault / NOTE_ID, "status") == '"#stale"'
+
+
+def test_note_record_wiki_dry_run_leaves_the_note_alone(tmp_vault):
+    before = (tmp_vault / NOTE_ID).read_bytes()
+    r = run("note_record.py", tmp_vault, "wiki", "--rel", NOTE_ID, "--note", "x", "--set", "status=#stale",
+            "--dry-run")
+    assert r.returncode == 0
+    assert (tmp_vault / NOTE_ID).read_bytes() == before
+
+
+def test_close_id_writes_the_marker_under_that_id(closable):
+    commit_note(closable, "notes/_inbox/fm2.md", "# T\n\nBody.\n")
+    (closable / "notes" / "_inbox" / "fm2.md").write_text("---\ntags: [y]\n---\n# T\n\nBody.\n", encoding="utf-8")
+    r = run("run_marker.py", closable, "verify", "--next-id", check=True)
+    rid = r.stdout.strip()
+    r = close(closable, "--no-push", "--id", rid)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [m["id"] for m in markers(closable)] == [rid]
+
+
+def test_close_id_refuses_a_taken_or_malformed_id(closable):
+    before = (closable / "augment_wiki" / "history.jsonl").read_bytes()
+    r = close(closable, "--no-push", "--id", "dream-run-2026-12-03")
+    assert r.returncode == 2 and "--id" in r.stdout + r.stderr
+    ledger.append(str(closable), [{"id": "verify-run-2026-12-01", "kind": "verify_run", "ran": "2026-12-01"}])
+    commit(closable, "an earlier sweep")
+    r = close(closable, "--no-push", "--id", "verify-run-2026-12-01")
+    assert r.returncode == 1 and "already in the ledger" in r.stdout
+    assert len(markers(closable)) == 1
+
+
+def test_close_merge_refused_by_a_dirty_file_does_not_advise_abort(closable, tmp_path):
+    obs = closable / ".obsidian" / "workspace.json"
+    obs.parent.mkdir()
+    obs.write_text("{}\n", encoding="utf-8")
+    commit(closable, "track the editor state")
+    git(closable, "push", "-q", "origin", "HEAD:main")
+    other = clone(remote_of(closable), tmp_path / "other")
+    (other / ".obsidian" / "workspace.json").write_text("{\"remote\": true}\n", encoding="utf-8")
+    commit(other, "remote editor state")
+    obs.write_text("{\"local\": true}\n", encoding="utf-8")       # dirty here, never staged by the close
+    hook = closable / ".git" / "hooks" / "pre-push"
+    hook.write_text(f"#!/bin/sh\ngit -C '{other}' push -q origin HEAD:main 2>/dev/null\nexit 0\n")
+    hook.chmod(0o755)
+    r = close(closable)
+    assert r.returncode == 1
+    assert "git merge --abort" not in r.stdout + r.stderr
+    assert ".obsidian/workspace.json" in r.stdout
+    assert not (closable / ".git" / "MERGE_HEAD").exists()
+
+
+def test_close_add_takes_paths_literally(closable):
+    inbox = closable / "notes" / "_inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    (inbox / "x[1].md").write_text("---\nassisted_by: claude\n---\n# X\n\nCaptured.\n", encoding="utf-8")
+    (inbox / "x1.md").write_text("# Mine\n\nNot a capture.\n", encoding="utf-8")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0, r.stdout + r.stderr
+    changed = git(closable, "show", "--name-only", "--format=", "HEAD").splitlines()
+    assert "notes/_inbox/x[1].md" in changed and "notes/_inbox/x1.md" not in changed
+
+
+def test_infer_kind_tolerates_a_non_string_kind():
+    assert ledger.infer_kind({"id": "notes/x.md", "kind": ["note"]}) == "source"
+    assert ledger.infer_kind({"id": "notes/x.md", "kind": {"a": 1}}) == "source"
+    assert ledger.validate({"id": "notes/x.md", "kind": ["note"]})

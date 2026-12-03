@@ -56,7 +56,7 @@ def infer_kind(entry):
     kind = entry.get("kind")
     if isinstance(kind, str) and kind.endswith("_run"):
         return "run"
-    if kind in TOOLING_KINDS:
+    if isinstance(kind, str) and kind in TOOLING_KINDS:
         return "tooling"
     if str(entry.get("id", "")).startswith("augment_wiki/"):
         return "wiki"

@@ -25,6 +25,11 @@ Final-review fixes:
 - A source moved from one declared folder to another is recorded as a rename when git shows the move and the new folder is in scope; any other vault-wide match is listed for the sweep, and a deletion is recorded only when no exact-hash match exists anywhere in the vault.
 - The recovery and reversal commands the plugin prints never stage (`git restore --source=<commit>^ --worktree`, `mkdir -p` and `mv`, `rm`), and `verify_close.py` stages the files the ledger records since HEAD as renamed, restored or deleted with the matching hash, so the sweep closes and commits them; a deleted or moved note is listed `(deleted or moved)`, not `(body edited)`; `undo_run.py` prints the vault path absolute.
 - A source whose name is stored in NFD on disk (synced from macOS) no longer produces conformance defects after a rename: conformance and the queue's backlog compare source names, citations and ids in NFC, and the undo and restore commands print the name on disk or in git, so they find the file.
+- `sync_source_state.py` corrects any `augment:` value whose first tag is `#processed` (a bare `#processed`, an extra tag) instead of reporting it as a `CONFLICT`.
+- `note_record.py wiki --set status=...` writes the note's frontmatter `status:` too, through the one status writer `record_rename.py` uses (`scripts/_note_status.py`), which now keeps the newline of an empty `status:`, quotes an unquoted `#status`, passes non-UTF-8 bytes through and inserts after a multi-line `type:` or `kind:`.
+- `record_rename.py --from-detect` says `nothing to record` on a quiet night, and a deleted excluded source renamed at the sweep stays `excluded`.
+- `verify_close.py --id RUN_ID` writes the marker under the id the sweep fixed with `run_marker.py <vault> verify --next-id`, which the verify skill now passes to every `--run`; the close adds paths literally, and a merge git refuses before starting no longer advises `git merge --abort`.
+- `ledger.infer_kind` no longer raises on a `kind` that is a list or an object; the connector's `append_history` description names the write profile; `scripts/README.md` no longer lists `--remove` for `apply_aliases.py` and says `apply_keywords.py` writes frontmatter.
 
 ### Release checklist
 

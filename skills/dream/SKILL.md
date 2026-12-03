@@ -41,7 +41,7 @@ Run in order. Each phase writes to history as it goes, so an interrupted run res
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/detect_changes.py" <vault>
 ```
 
-Use the pinned script rather than a hand pass, which miscounts, and rather than a reimplemented hash, which raises false staleness. Each `#stale` mark is also a ledger line:
+Use the pinned script rather than a hand pass, which miscounts, and rather than a reimplemented hash, which raises false staleness. Each `#stale` mark is one command, ledger line and note frontmatter together:
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/note_record.py" <vault> wiki --rel <note> --note "<source> changed" --set status=#stale --auto --run <run-id>

@@ -9,7 +9,7 @@ them; nothing hand-writes these ledger lines.
 the old entry `renamed` with `renamed_to` and the date; the new entry with the old kind,
 processed date and produced list, and the old hash (an excluded source keeps its status and
 `declared` date, and has no citing notes; renaming a deleted entry, the sweep correcting a
-nightly deletion, makes the new one `processed`); and every citing wiki note's entry
+nightly deletion, makes the new one `processed`, or `excluded` when it was excluded); and every citing wiki note's entry
 (the union of the index's `compiled_from` citations and the source's `produced`) with
 `compiled_from` repointed, keeping the hash it was compiled from. Where the basename
 changed, the citation text in each citing note is rewritten too, in three places only:
@@ -90,6 +90,7 @@ import detect_changes as dc
 from detect_changes import nfc, resolve, RETIRED
 from hash_source import content_hash
 from _gen_util import load_config
+from _note_status import set_status_bytes     # the one frontmatter status writer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BULK = 5                 # deletions in one run that make it exceptional
@@ -248,30 +249,6 @@ def rewrite_citations(note_path, old_base, new_base):
     return n
 
 
-def set_status_bytes(raw, status):
-    """The note's bytes with its frontmatter `status:` line set to `status`: the one line
-    changes (quote style and line ending kept), or is inserted after `type:`/`kind:` when
-    absent. A note with no frontmatter is returned unchanged."""
-    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
-    lines = raw[len(bom):].decode("utf-8").splitlines(keepends=True)
-    if not lines or lines[0].rstrip("\r\n") != "---":
-        return raw
-    end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---"), None)
-    if end is None:
-        return raw
-    eol = "\r\n" if lines[0].endswith("\r\n") else "\n"
-    for i in range(1, end):
-        m = re.match(r"status:(\s*)(?:(['\"])[^'\"]*\2|\S*)(.*?)(\r?\n?)$", lines[i])
-        if m:
-            q = m.group(2) or ""
-            lines[i] = f"status:{m.group(1) or ' '}{q}{status}{q}{m.group(3)}{m.group(4)}"
-            break
-    else:
-        at = max([i for i in range(1, end) if re.match(r"(type|kind):", lines[i])] or [0]) + 1
-        lines.insert(at, f'status: "{status}"{eol}')
-    return bom + "".join(lines).encode("utf-8")
-
-
 def stage_status(vault, files, w, status):
     """Add the note's frontmatter status write to `files` (folding into a staged rewrite)."""
     path = os.path.join(vault, w)
@@ -310,6 +287,11 @@ def _citing(vault, state, sid):
 
 
 CARRY = ("kind", "hash", "processed", "produced", "declared")
+
+
+def was_excluded(o):
+    """True when a (now deleted) source entry was an excluded one: declared, never processed."""
+    return "declared" in o and "processed" not in o
 
 
 def _carry(o, id_, status, note, **extra):
@@ -359,7 +341,8 @@ def record_pair(vault, old, new, edited=False, auto=False, run=None):
     d = today()
     label = "RENAME (edited)" if changed else "RENAME"
     old_e = _carry(o, old, "renamed", f"renamed to {new} ({d}, record_rename.py)", renamed_to=new, renamed=d)
-    new_e = _carry(o, new, "processed" if o.get("status") == "deleted" else o.get("status"),
+    revived = "excluded" if was_excluded(o) else "processed"
+    new_e = _carry(o, new, revived if o.get("status") == "deleted" else o.get("status"),
                    f"renamed from {old} ({d}, record_rename.py)"
                    + (f"; edited in the move, hash {o.get('hash')} -> {h}" if changed else ""))
     new_e["hash"] = h
@@ -563,8 +546,7 @@ def record_restore(vault, path, auto=False, run=None):
     if not fp:
         raise Refused(f"{path} is not on disk; restore the file first (see the deletion signal)")
     d = today()
-    was_excluded = "declared" in o and "processed" not in o
-    e = _carry(o, path, "excluded" if was_excluded else "processed",
+    e = _carry(o, path, "excluded" if was_excluded(o) else "processed",
                f"restored ({d}): the deleted path is back on disk")
     entries = [_mark(e, auto, run)]
     out = [f"RECORDED  RESTORED  {path}"]
@@ -694,6 +676,8 @@ def from_detect(vault, auto=False, run=None):
                        "record_rename.py <vault> --restore PATH re-activates it)")
         elif t == "notice":
             out.append(f"NOTICE  {f['text']}")
+    if not out:
+        return ["nothing to record: no source renamed, deleted or back on disk"], 0
     reasons = exceptional(deletions, state0, load_config(vault))
     if reasons:
         groups = {}
