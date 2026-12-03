@@ -159,15 +159,23 @@ def current_aliases(path):
     return [str(x) for x in fm.get("aliases")] if isinstance(fm.get("aliases"), list) else []
 
 
-def write_aliases(path, aliases, date):
-    """Replace or insert `aliases:` after `keywords:` (or the sources), bump generated.at. Returns changed."""
-    text = open(path, encoding="utf-8").read()
+def put(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def render_aliases(text, aliases, date):
+    """The note text with `aliases:` replaced or inserted after `keywords:` (or the sources),
+    generated.at bumped; None when already as given. Raises ValueError on a note whose
+    frontmatter has no closing fence, so planning can refuse it before anything is written."""
     fm, _ = split_note(text)
     current = [str(x) for x in (fm.get("aliases") or [])] if isinstance(fm.get("aliases"), list) else []
     if current == list(aliases):
-        return False
+        return None
     lines = text.split("\n")
-    end = next(i for i, l in enumerate(lines[1:], start=1) if l == "---")
+    end = next((i for i, l in enumerate(lines[1:], start=1) if l == "---"), None)
+    if end is None:
+        raise ValueError("frontmatter has no closing ---")
     ai = next((i for i in range(1, end) if lines[i].startswith("aliases:")), None)
     new = ["aliases: [" + ", ".join(json.dumps(a, ensure_ascii=False) for a in aliases) + "]"] if aliases else []
     if ai is not None:
@@ -185,7 +193,15 @@ def write_aliases(path, aliases, date):
                 at += 1
         lines[at:at] = new
     bump_stamp(lines, date)
-    open(path, "w", encoding="utf-8").write("\n".join(lines))
+    return "\n".join(lines)
+
+
+def write_aliases(path, aliases, date):
+    """Render and write; returns whether the note changed."""
+    new = render_aliases(open(path, encoding="utf-8").read(), aliases, date)
+    if new is None:
+        return False
+    put(path, new)
     return True
 
 
@@ -238,6 +254,7 @@ def main():
 
     date = a.date or stamp()
     plan = []                                   # (slug, path, aliases, prev)
+    rendered = {}
     for slug, (path, aliases) in checked.items():
         prev = current_aliases(path)
         if a.record_only:
@@ -247,6 +264,10 @@ def main():
             if aliases:
                 plan.append((slug, path, aliases, None))
         elif prev != aliases:
+            try:
+                rendered[slug] = render_aliases(open(path, encoding="utf-8").read(), aliases, date)
+            except ValueError as e:
+                sys.exit(f"error: {slug}: {e}; nothing written")
             plan.append((slug, path, aliases, prev))
     entries = []
     for slug, path, aliases, prev in plan:
@@ -263,7 +284,7 @@ def main():
     if not a.record_only:
         for slug, path, aliases, prev in plan:
             try:
-                write_aliases(path, aliases, date)
+                put(path, rendered[slug])
             except OSError as e:
                 sys.exit(f"error: the ledger line for {slug} WAS written but the note write failed "
                          f"({e}); the ledger now claims a change the note lacks. Fix the note by "

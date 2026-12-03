@@ -80,18 +80,6 @@ def test_invalid_entry_leaves_note_untouched(vault, monkeypatch):
     assert len(history(vault)) == 2
 
 
-def test_remove_records_keep_via_dismiss(vault, monkeypatch, capsys):
-    path = vault / NOTE_ID
-    path.write_text(path.read_text(encoding="utf-8").replace(
-        "sources:", 'keywords: ["[[another-concept]]"]\nsources:'), encoding="utf-8")
-    assert run(apply_keywords, monkeypatch, vault, "--remove", "--reason", "r",
-               "sample-concept::another-concept") == 0
-    side = vault / "augment_wiki" / "relations_dismissed.jsonl"
-    recs = [json.loads(l) for l in side.read_text(encoding="utf-8").splitlines()]
-    assert recs[-1]["ruling"] == "keep" and recs[-1]["pair"] == ["sample-concept", "another-concept"]
-    assert "record each declined removal" not in capsys.readouterr().out
-
-
 def test_alias_line_carries_prev(vault, monkeypatch):
     (vault / SOURCE_ID).write_text("# Sample source\n\nAlpha and Beta are names.\n", encoding="utf-8")
     assert run(apply_aliases, monkeypatch, vault, "sample-concept", "Alpha", "--reason", "r") == 0
@@ -119,3 +107,65 @@ def test_dismiss_root_is_first_arg(vault, monkeypatch):
     side = vault / "augment_wiki" / "relations_dismissed.jsonl"
     assert json.loads(side.read_text(encoding="utf-8").splitlines()[0])["pair"] == \
         ["sample-concept", "another-concept"]
+
+
+def _tag_note(vault):
+    path = vault / NOTE_ID
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        "sources:", 'keywords: ["[[another-concept]]"]\nsources:'), encoding="utf-8")
+
+
+def _sidecar(vault):
+    p = vault / "augment_wiki" / "relations_dismissed.jsonl"
+    return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+
+
+def test_plain_remove_leaves_sidecar_alone(vault, monkeypatch):
+    _tag_note(vault)
+    assert run(apply_keywords, monkeypatch, vault, "--remove", "--reason", "r",
+               "sample-concept::another-concept") == 0
+    assert "another-concept]]\"" not in (vault / NOTE_ID).read_text(encoding="utf-8")
+    assert "Keyword [[another-concept]] removed" in history(vault)[-1]["note"]
+    assert _sidecar(vault) == []
+
+
+def test_remove_no_link_records_removed_pair_only(vault, monkeypatch):
+    _tag_note(vault)
+    assert run(apply_keywords, monkeypatch, vault, "--remove", "--no-link", "--reason", "r",
+               "sample-concept::another-concept", "another-concept::sample-concept") == 0
+    recs = _sidecar(vault)
+    assert len(recs) == 1 and "ruling" not in recs[0]
+    assert recs[0]["pair"] == ["sample-concept", "another-concept"] and recs[0]["note"] == "r"
+
+
+def test_no_link_needs_remove(vault, monkeypatch):
+    assert run(apply_keywords, monkeypatch, vault, "--no-link", "--reason", "r",
+               "sample-concept::another-concept") != 0
+
+
+def test_keyword_note_write_failure_is_loud(vault, monkeypatch):
+    def boom(path, text):
+        raise OSError("disk full")
+    monkeypatch.setattr(apply_keywords, "_write", boom)
+    code = run(apply_keywords, monkeypatch, vault, "--reason", "r", "sample-concept::another-concept")
+    assert code != 0 and "ledger line" in str(code) and "WAS written" in str(code)
+    assert len(history(vault)) == 3
+
+
+def test_alias_note_write_failure_is_loud(vault, monkeypatch):
+    (vault / SOURCE_ID).write_text("Alpha\n", encoding="utf-8")
+    def boom(path, text):
+        raise OSError("disk full")
+    monkeypatch.setattr(apply_aliases, "put", boom)
+    code = run(apply_aliases, monkeypatch, vault, "sample-concept", "Alpha", "--reason", "r")
+    assert code != 0 and "WAS written" in str(code)
+    assert len(history(vault)) == 3
+
+
+def test_alias_malformed_frontmatter_refused_before_ledger(vault, monkeypatch):
+    (vault / SOURCE_ID).write_text("Alpha\n", encoding="utf-8")
+    (vault / NOTE_ID).write_text("---\ntype: \"[[concept]]\"\nkind: \"[[principle]]\"\n", encoding="utf-8")
+    before = (vault / NOTE_ID).read_bytes()
+    assert run(apply_aliases, monkeypatch, vault, "sample-concept", "Alpha", "--reason", "r") != 0
+    assert (vault / NOTE_ID).read_bytes() == before
+    assert len(history(vault)) == 2

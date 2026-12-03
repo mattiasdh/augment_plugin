@@ -88,7 +88,7 @@ def main():
     if not pairs:
         return
 
-    cmd = [sys.executable, os.path.join(HERE, "apply_keywords.py"), root, "--remove",
+    cmd = [sys.executable, os.path.join(HERE, "apply_keywords.py"), root, "--remove", "--no-link",
            "--reason", f"Reverted at the person's request: applied without confirmation by {run}, "
                        f"undone with undo_run.py.",
            "--run", f"undo-{run}"] + [f"{a}::{b}" for a, b in pairs]

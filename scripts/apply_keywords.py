@@ -48,9 +48,12 @@ a note write then fails, the ledger already says it happened and the error says 
 `--auto` marks a cycle's own write and `--run <id>` groups a night's writes for
 `undo_run.py`. `--record-only` writes the ledger line for a tag a hand edit already
 put in place, without touching the note; it refuses a tag that is not there (or, with
-`--remove`, one that still is). `--remove` also records each pair as a `keep` ruling in
-`augment_wiki/relations_dismissed.jsonl` (through `dismiss_pairs.py`), so the removed
-edge is not re-proposed.
+`--remove`, one that still is). A plain `--remove` records nothing in
+`augment_wiki/relations_dismissed.jsonl`; `--remove --no-link` (only valid with
+`--remove`) also records a `no-link` dismissal for each pair actually removed, with
+`--reason` as the note, which is what stops the pair being re-proposed (a rejected
+unattended write, as `undo_run.py` does). A declined removal is recorded with
+`dismiss_pairs.py <vault> --keep`.
 
 Usage:
     python3 apply_keywords.py <vault> --reason R [--run ID] [--auto] a-note::another-note
@@ -211,7 +214,7 @@ def main():
     if rest and not rest[0].startswith("--") and "::" not in rest[0]:
         root, rest = rest[0], rest[1:]        # first positional is the vault root
     date = stamp()
-    remove = dry = both = auto = record_only = False
+    remove = dry = both = auto = record_only = no_link = False
     reason = run = None
     out = []
     while rest:
@@ -228,6 +231,8 @@ def main():
             remove = True
         elif a == "--dry-run":
             dry = True
+        elif a == "--no-link":
+            no_link = True
         elif a == "--both":
             both = True
         elif a == "--record-only":
@@ -237,12 +242,14 @@ def main():
         else:
             sys.exit(f"error: expected slugA::slugB, got {a!r}")
     if not out:
-        sys.exit("usage: apply_keywords.py <vault> --reason '...' [--run <id>] [--auto] [--remove] "
+        sys.exit("usage: apply_keywords.py <vault> --reason '...' [--run <id>] [--auto] [--remove] [--no-link] "
                  "[--both] [--record-only] [--dry-run] slugA::slugB [slugC::slugD ...] "
                  "[--date 'YYYY-MM-DD HH:MM']\n"
                  "  slugA::slugB writes [[slugB]] onto slugA only; --both also writes the reverse\n"
                  "  --reason is required for a write; it goes on each changed note's ledger line\n"
                  "  --record-only writes the ledger line for a tag already in place, note untouched")
+    if no_link and not remove:
+        sys.exit("error: --no-link is only valid with --remove")
     if not dry and not reason:
         sys.exit("error: --reason is required: every write reaches the ledger, and a write "
                  "with no recorded reason cannot be audited at VERIFY")
@@ -280,6 +287,7 @@ def main():
     texts = {}
     per_note = {}                      # path -> ["Keyword [[x]] gained", ...], in order
     refusals = []
+    removed_pairs = []
     report = []
     verbed = "removed" if remove else "gained"
     for a, b in out:
@@ -314,6 +322,8 @@ def main():
             if hit:
                 per_note.setdefault(path, []).append(f"Keyword [[{tag}]] {verbed}")
         wa = got[0]
+        if remove and any(got):
+            removed_pairs.append([a, b])
         wb = got[1] if len(got) > 1 else None
         verb, already = ("removed", "already absent") if remove else ("applied", "already present")
         if record_only:
@@ -364,9 +374,9 @@ def main():
           f"{' (auto)' if auto else ''}{' run=' + run if run else ''}")
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                   "compact_index.py"), root], check=False)
-    if remove:
+    if remove and no_link and removed_pairs:
         import dismiss_pairs
-        dismiss_pairs.record(root, [[a, b] for a, b in out], reason, keep=True)
+        dismiss_pairs.record(root, removed_pairs, reason)
     if written:
         regenerate_views(root)
 
