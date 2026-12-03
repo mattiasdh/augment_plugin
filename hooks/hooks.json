@@ -49,6 +49,11 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/record_hook.py\" --event compact",
             "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/write_flow_register.py\" --reset",
+            "timeout": 10
           }
         ]
       }

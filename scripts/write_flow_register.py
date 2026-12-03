@@ -21,11 +21,16 @@ exits 0, so a non-matching turn costs nothing beyond the regex.
 
     python3 "${CLAUDE_PLUGIN_ROOT}/scripts/write_flow_register.py" --hook
 
+It fires once per session (a marker in the temp directory, keyed by the hook's
+`session_id`, else the parent PID), which is enough while the rules sit in context;
+a SessionStart with source `compact` runs it with `--reset` to clear the marker, so
+the reminder fires once more after the rules were compacted away.
+
 The trigger list is deliberately narrow and mechanical, not a judgment call:
 false negatives (an unusual phrasing that slips past) are the accepted
 failure mode, in exchange for firing on no turn that plainly doesn't need it.
 """
-import os, json, re, sys
+import os, json, re, sys, tempfile
 
 HOOK = "--hook" in sys.argv
 
@@ -68,17 +73,41 @@ def in_vault(root):
                ("augment_wiki/config.yaml", "_augment/config.yaml"))
 
 
+def state_file(payload):
+    """The once-per-session marker: keyed by the hook's session_id, else the parent PID
+    (the Claude process, the same for every hook of one session)."""
+    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(payload.get("session_id") or "")) or str(os.getppid())
+    return os.path.join(tempfile.gettempdir(), f"augment-writeflow-{sid}")
+
+
 def main():
-    if not in_vault(os.environ.get("CLAUDE_PROJECT_DIR", ".")):
+    reset = "--reset" in sys.argv
+    if not reset and not in_vault(os.environ.get("CLAUDE_PROJECT_DIR", ".")):
         return 0
     try:
         payload = json.load(sys.stdin)
-        prompt = payload.get("prompt", "")
-    except (json.JSONDecodeError, AttributeError):
-        prompt = ""
+        if not isinstance(payload, dict):
+            payload = {}
+    except (json.JSONDecodeError, ValueError):
+        payload = {}
+    state = state_file(payload)
 
-    if not TRIGGER.search(prompt):
+    if reset:
+        # SessionStart: a compaction drops the register from context, so it may fire once more.
+        if payload.get("source") == "compact":
+            try:
+                os.remove(state)
+            except OSError:
+                pass
         return 0
+
+    if not TRIGGER.search(str(payload.get("prompt", ""))) or os.path.exists(state):
+        return 0
+    try:
+        with open(state, "w") as f:
+            f.write("1")
+    except OSError:
+        pass
 
     if HOOK:
         print(json.dumps({"hookSpecificOutput": {
