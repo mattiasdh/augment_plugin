@@ -1,0 +1,451 @@
+{
+ "schema": 2,
+ "notes": [
+  {
+   "id": "augment_wiki/concept/area-versus-volume.md",
+   "title": "Area versus volume takeoff",
+   "type": "concept",
+   "kind": "method",
+   "status": "#current",
+   "aliases": [],
+   "keywords": [
+    "takeoff",
+    "area"
+   ],
+   "summary": "Volumes need thickness, areas need only a boundary.",
+   "sources": [],
+   "w": {
+    "area": 3,
+    "area-versus-volume": 3,
+    "boundary": 1,
+    "need": 1,
+    "takeoff": 3,
+    "thicknes": 1,
+    "versu": 3,
+    "volume": 3
+   },
+   "d": [
+    "area",
+    "area-versus-volume",
+    "takeoff",
+    "versu",
+    "volume"
+   ],
+   "u": "2026-11-20"
+  },
+  {
+   "id": "augment_wiki/concept/bill-of-quantities-layout.md",
+   "title": "Bill of quantities layout for tender documents",
+   "type": "concept",
+   "kind": "standard",
+   "status": "#current",
+   "aliases": [
+    "meetstaat",
+    "bestek"
+   ],
+   "keywords": [
+    "bill-of-quantities",
+    "tender"
+   ],
+   "summary": "A bill of quantities groups priced items by trade for tender.",
+   "sources": [
+    "notes/40_LIBRARY/Tender documents.md"
+   ],
+   "w": {
+    "bestek": 3,
+    "bill": 3,
+    "bill-of-quantitie": 2,
+    "bill-of-quantities-layout": 3,
+    "document": 3,
+    "group": 1,
+    "item": 1,
+    "layout": 3,
+    "meetstaat": 3,
+    "priced": 1,
+    "quantitie": 3,
+    "tender": 3,
+    "trade": 1
+   },
+   "d": [
+    "bestek",
+    "bill",
+    "bill-of-quantities-layout",
+    "document",
+    "layout",
+    "meetstaat",
+    "quantitie",
+    "tender"
+   ]
+  },
+  {
+   "id": "augment_wiki/concept/material-reuse-channels.md",
+   "title": "Material reuse channels in the demo region",
+   "type": "concept",
+   "kind": "model",
+   "status": "#current",
+   "aliases": [
+    "réemploi",
+    "hergebruik"
+   ],
+   "keywords": [
+    "reuse"
+   ],
+   "summary": "Dealers list reclaimed material and publish stock.",
+   "sources": [],
+   "w": {
+    "channel": 3,
+    "dealer": 1,
+    "demo": 3,
+    "hergebruik": 3,
+    "list": 1,
+    "material": 3,
+    "material-reuse-channel": 3,
+    "publish": 1,
+    "reclaimed": 1,
+    "reemploi": 3,
+    "region": 3,
+    "reuse": 3,
+    "stock": 1
+   },
+   "d": [
+    "channel",
+    "demo",
+    "hergebruik",
+    "material",
+    "material-reuse-channel",
+    "reemploi",
+    "region",
+    "reuse"
+   ],
+   "u": "2026-10-15"
+  },
+  {
+   "id": "augment_wiki/concept/quantity-takeoff-method.md",
+   "title": "Quantity takeoff counts volumes per material",
+   "type": "concept",
+   "kind": "method",
+   "status": "#current",
+   "aliases": [
+    "métré",
+    "meetstaat"
+   ],
+   "keywords": [
+    "bill-of-quantities",
+    "takeoff"
+   ],
+   "summary": "A takeoff lists net volumes and areas for each building material.",
+   "sources": [
+    "notes/40_LIBRARY/Takeoff basics.md"
+   ],
+   "w": {
+    "area": 1,
+    "bill": 2,
+    "bill-of-quantitie": 2,
+    "building": 1,
+    "count": 3,
+    "each": 1,
+    "list": 1,
+    "material": 3,
+    "meetstaat": 3,
+    "method": 3,
+    "metre": 3,
+    "net": 1,
+    "quantitie": 2,
+    "quantity": 3,
+    "quantity-takeoff-method": 3,
+    "takeoff": 3,
+    "volume": 3
+   },
+   "d": [
+    "count",
+    "material",
+    "meetstaat",
+    "method",
+    "metre",
+    "quantity",
+    "quantity-takeoff-method",
+    "takeoff",
+    "volume"
+   ],
+   "u": "2026-11-02"
+  },
+  {
+   "id": "augment_wiki/concept/takeoff-software-notes.md",
+   "title": "Takeoff software exports quantities",
+   "type": "concept",
+   "kind": "tool",
+   "status": "#superseded",
+   "aliases": [],
+   "keywords": [
+    "takeoff"
+   ],
+   "summary": "Exports list areas and volumes per layer.",
+   "sources": [],
+   "w": {
+    "area": 1,
+    "export": 3,
+    "layer": 1,
+    "list": 1,
+    "note": 3,
+    "quantitie": 3,
+    "software": 3,
+    "takeoff": 3,
+    "takeoff-software-note": 3,
+    "volume": 1
+   },
+   "d": [
+    "export",
+    "note",
+    "quantitie",
+    "software",
+    "takeoff",
+    "takeoff-software-note"
+   ]
+  },
+  {
+   "id": "augment_wiki/entity/demo-hall-contractor.md",
+   "title": "Demo hall contractor appointment",
+   "type": "entity",
+   "kind": "agreement",
+   "status": "#stale",
+   "aliases": [],
+   "keywords": [
+    "contractor"
+   ],
+   "summary": "The contractor was appointed after a restricted tender.",
+   "sources": [
+    "notes/10_PROJECTS/999 Demo/Contract.md"
+   ],
+   "w": {
+    "after": 1,
+    "appointed": 1,
+    "appointment": 3,
+    "contractor": 3,
+    "demo": 3,
+    "demo-hall-contractor": 3,
+    "hall": 3,
+    "restricted": 1,
+    "tender": 1
+   },
+   "d": [
+    "appointment",
+    "contractor",
+    "demo",
+    "demo-hall-contractor",
+    "hall"
+   ],
+   "u": "2026-09-30"
+  },
+  {
+   "id": "augment_wiki/entity/demo-hall-renovation.md",
+   "title": "Demo hall renovation project",
+   "type": "entity",
+   "kind": "project",
+   "status": "#current",
+   "aliases": [],
+   "keywords": [
+    "renovation"
+   ],
+   "summary": "The hall renovation reuses the original steel frame.",
+   "sources": [
+    "notes/10_PROJECTS/999 Demo/Brief.md",
+    "notes/10_PROJECTS/999 Demo/Programme.md"
+   ],
+   "w": {
+    "demo": 3,
+    "demo-hall-renovation": 3,
+    "frame": 1,
+    "hall": 3,
+    "original": 1,
+    "project": 3,
+    "renovation": 3,
+    "reuse": 1,
+    "steel": 1
+   },
+   "d": [
+    "demo",
+    "demo-hall-renovation",
+    "hall",
+    "project",
+    "renovation"
+   ]
+  },
+  {
+   "id": "augment_wiki/tension/reuse-versus-warranty.md",
+   "title": "Reuse of materials conflicts with warranty cover",
+   "type": "tension",
+   "kind": "conflict",
+   "status": "#current",
+   "aliases": [],
+   "keywords": [
+    "reuse",
+    "warranty"
+   ],
+   "summary": "Reclaimed material rarely carries a warranty that insurers accept.",
+   "sources": [
+    "notes/40_LIBRARY/Insurance.md"
+   ],
+   "w": {
+    "accept": 1,
+    "carrie": 1,
+    "conflict": 3,
+    "cover": 3,
+    "insurer": 1,
+    "material": 3,
+    "rarely": 1,
+    "reclaimed": 1,
+    "reuse": 3,
+    "reuse-versus-warranty": 3,
+    "versu": 3,
+    "warranty": 3
+   },
+   "d": [
+    "conflict",
+    "cover",
+    "material",
+    "reuse",
+    "reuse-versus-warranty",
+    "versu",
+    "warranty"
+   ]
+  },
+  {
+   "id": "augment_wiki/theme/maitrise-d-ouvrage.md",
+   "title": "La maîtrise d'ouvrage et ses responsabilités",
+   "type": "theme",
+   "kind": "overview",
+   "status": "#current",
+   "aliases": [
+    "maîtrise d'ouvrage",
+    "bouwheer"
+   ],
+   "keywords": [
+    "responsabilite"
+   ],
+   "summary": "Le maître d'ouvrage décide du programme et du budget.",
+   "sources": [],
+   "w": {
+    "bouwheer": 3,
+    "budget": 1,
+    "decide": 1,
+    "maitre": 1,
+    "maitrise": 3,
+    "maitrise-d-ouvrage": 3,
+    "ouvrage": 3,
+    "programme": 1,
+    "responsabilite": 3,
+    "ses": 3
+   },
+   "d": [
+    "bouwheer",
+    "maitrise",
+    "maitrise-d-ouvrage",
+    "ouvrage",
+    "responsabilite",
+    "ses"
+   ]
+  }
+ ],
+ "sources": [
+  {
+   "id": "notes/10_PROJECTS/999 Demo/Brief.md",
+   "cited_by": [
+    "augment_wiki/entity/demo-hall-renovation.md"
+   ],
+   "t": [
+    "10_project",
+    "999",
+    "brief",
+    "demo",
+    "note",
+    "project"
+   ],
+   "n": [
+    "brief"
+   ]
+  },
+  {
+   "id": "notes/10_PROJECTS/999 Demo/Contract.md",
+   "cited_by": [
+    "augment_wiki/entity/demo-hall-contractor.md"
+   ],
+   "t": [
+    "10_project",
+    "999",
+    "contract",
+    "demo",
+    "note",
+    "project"
+   ],
+   "n": [
+    "contract"
+   ]
+  },
+  {
+   "id": "notes/10_PROJECTS/999 Demo/Programme.md",
+   "cited_by": [
+    "augment_wiki/entity/demo-hall-renovation.md"
+   ],
+   "t": [
+    "10_project",
+    "999",
+    "demo",
+    "note",
+    "programme",
+    "project"
+   ],
+   "n": [
+    "programme"
+   ]
+  },
+  {
+   "id": "notes/40_LIBRARY/Insurance.md",
+   "cited_by": [
+    "augment_wiki/tension/reuse-versus-warranty.md"
+   ],
+   "t": [
+    "40_library",
+    "insurance",
+    "library",
+    "note"
+   ],
+   "n": [
+    "insurance"
+   ]
+  },
+  {
+   "id": "notes/40_LIBRARY/Takeoff basics.md",
+   "cited_by": [
+    "augment_wiki/concept/quantity-takeoff-method.md"
+   ],
+   "t": [
+    "40_library",
+    "basic",
+    "library",
+    "note",
+    "takeoff"
+   ],
+   "n": [
+    "basic",
+    "takeoff"
+   ]
+  },
+  {
+   "id": "notes/40_LIBRARY/Tender documents.md",
+   "cited_by": [
+    "augment_wiki/concept/bill-of-quantities-layout.md"
+   ],
+   "t": [
+    "40_library",
+    "document",
+    "library",
+    "note",
+    "tender"
+   ],
+   "n": [
+    "document",
+    "tender"
+   ]
+  }
+ ]
+}

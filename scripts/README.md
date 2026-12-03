@@ -56,6 +56,7 @@ Each rewrites one derived file and prints a one-line summary. None of them decid
 | `meeting_prep.py` | Matches calendar events to projects (title first, attendees' domains as fallback) and returns each meeting's last notes, decisions since, open and to-discuss items, and an agenda link, for the briefing's Today cards. |
 | `render_briefing.py` | Lays the newest dated briefing out as the dashboard page and rewrites `view/briefing.md`, the index of all briefings. |
 | `gen_search.py` | `search.json`, titles, aliases, keywords, a one-line summary and cited sources per note, plus the in-scope sources, for a search that cannot open files |
+| `vault_query.py` | Ranked query over `search.json` with the connector's own scoring (`--type`, `--status`, `--source`, `--limit`, `--json`; zero hits widen once). What a skill runs to find notes instead of reading `index.jsonl`. |
 
 ## Memory
 
