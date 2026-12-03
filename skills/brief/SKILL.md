@@ -1,6 +1,6 @@
 ---
 name: brief
-description: The morning briefing. Recaps what happened in the vault since the last one (projects and notes the person touched, the actions and tasks they wrote down, session records, captures, memory learned, the nightly run and what waits in the review queue) as a note in the vault and a dashboard page. Use when the person asks for the briefing, the morning recap, what happened yesterday, or what they wrote down to do; runs on its own as the last phase of the nightly cycle on weekday mornings. Not what the archive knows about a topic, which is answer, and not the weekly review of the queue, which is verify.
+description: The morning briefing. Recaps what happened in the vault since the last one (projects and notes the person touched, the actions and tasks they wrote down, session records, captures, memory learned, the nightly run and what waits in the review queue) as a note in the vault and a dashboard page. Use when the person asks for the briefing, the morning recap, what happened yesterday, or what they wrote down to do; runs on its own as the last phase of the nightly cycle on weekday mornings. Not what the archive knows about a topic, which is answer, and not the weekly review of the queue, which is sweep.
 ---
 
 # Brief

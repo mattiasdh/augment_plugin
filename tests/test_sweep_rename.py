@@ -94,3 +94,14 @@ def test_no_skill_named_verify():
         for p in (ROOT / d).glob("*.md" if d != "skills" else "*/*.md"):
             assert "/augment:verify" not in p.read_text(encoding="utf-8"), p
     assert "augment:verify" not in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_no_bare_verify_skill_name_in_routing_text():
+    bare = re.compile(r"(?<![\w-])`?verify`?(?![\w-])")
+    for p in (ROOT / "skills").glob("*/SKILL.md"):
+        desc = re.search(r"^description: (.*)$", p.read_text(encoding="utf-8"), re.M).group(1)
+        assert not bare.search(desc), (p, bare.search(desc).group(0))
+    wiki = (ROOT / "skills" / "wiki" / "SKILL.md").read_text(encoding="utf-8")
+    for line in wiki.splitlines():
+        if line.startswith(("Routes to", "|")) or "decision at" in line:
+            assert not bare.search(line), line

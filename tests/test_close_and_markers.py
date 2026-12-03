@@ -708,8 +708,22 @@ def test_close_id_refuses_a_taken_or_malformed_id(closable):
     ledger.append(str(closable), [{"id": "verify-run-2026-12-01", "kind": "verify_run", "ran": "2026-12-01"}])
     commit(closable, "an earlier sweep")
     r = close(closable, "--no-push", "--id", "verify-run-2026-12-01")
-    assert r.returncode == 1 and "already in the ledger" in r.stdout
-    assert len(markers(closable, "verify_run")) == 1
+    assert r.returncode == 2 and "cannot name a sweep marker" in r.stdout + r.stderr
+    assert len(markers(closable, "verify_run")) == 1 and markers(closable) == []
+
+
+def test_close_with_a_fresh_sweep_id_on_a_day_that_has_a_verify_marker(closable):
+    import datetime
+    today = datetime.date.today().isoformat()
+    ledger.append(str(closable), [{"id": f"verify-run-{today}", "kind": "verify_run", "ran": today}])
+    commit(closable, "an earlier sweep under the old name")
+    rid = run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip()
+    assert rid == f"sweep-run-{today}"
+    r = close(closable, "--no-push", "--id", rid)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [m["id"] for m in markers(closable)] == [rid]
+    r = close(closable, "--no-push", "--id", f"verify-run-{today}")
+    assert r.returncode == 2 and "run_marker.py <vault> sweep --next-id" in r.stdout + r.stderr
 
 
 def test_close_merge_refused_by_a_dirty_file_does_not_advise_abort(closable, tmp_path):

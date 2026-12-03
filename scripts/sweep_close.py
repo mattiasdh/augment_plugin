@@ -463,7 +463,8 @@ def main(argv=None):
         say(f"sweep_close: --id must be sweep-run-<date>[suffix], got {args.run_id!r}")
         return 2
     if args.run_id is not None and args.run_id.startswith("verify-run-"):
-        args.run_id = "sweep-" + args.run_id[len("verify-"):]      # an id fixed by the old name; the marker is a sweep_run
+        say("sweep_close: a verify-run id cannot name a sweep marker; fix the id with run_marker.py <vault> sweep --next-id")
+        return 2
     if not os.path.isfile(os.path.join(vault, "augment_wiki", "config.yaml")):
         say(f"sweep_close: {vault} is not a vault (no augment_wiki/config.yaml)")
         return 1
@@ -472,8 +473,7 @@ def main(argv=None):
         say(f"sweep_close: {vault} must be the root of its git working tree")
         return 1
 
-    taken = ledger._ledger_ids(vault) if args.run_id is not None else ()
-    if args.run_id is not None and (args.run_id in taken or "verify-" + args.run_id[len("sweep-"):] in taken):
+    if args.run_id is not None and args.run_id in ledger._ledger_ids(vault):
         say(f"sweep_close: refused: {args.run_id} is already in the ledger; fix a new id with "
             "run_marker.py <vault> sweep --next-id")
         return 1
