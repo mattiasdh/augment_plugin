@@ -1,4 +1,4 @@
-"""The curated queue has one owner: queue.py and observe.py, the gate that reads it, the generator that preserves it."""
+"""The curated queue has one owner: verify_queue.py and observe.py, the gate that reads it, the generator that preserves it."""
 import datetime
 import importlib.util
 import json
@@ -24,7 +24,7 @@ def run(script, *args, check=True):
 
 
 def q(vault, *args, check=True):
-    return run("queue.py", vault, *args, check=check)
+    return run("verify_queue.py", vault, *args, check=check)
 
 
 def write_queue(vault, tail, header=HEADER):
@@ -40,7 +40,7 @@ def read_archive(vault):
 
 
 def load(name):
-    """A plugin script loaded by path (queue.py is never imported as `queue`)."""
+    """A plugin script loaded by path (imported by path, as the generators do)."""
     spec = importlib.util.spec_from_file_location("t_" + name, SCRIPTS / (name + ".py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -81,7 +81,7 @@ Self-improvement items.
 """
 
 
-# ---- queue.py ----
+# ---- verify_queue.py ----
 
 def test_add_assigns_new_form_id(tmp_vault):
     r1 = q(tmp_vault, "add", "--type", "Q", "--text", "Invented question", "--ask", "Say yes.")
@@ -321,3 +321,58 @@ def test_exceptional_deletion_is_queued(tmp_repo_vault):
     assert item.startswith(f"- Q-{YYMMDD}-1 | Exceptional deletion recorded by dream-run-invented")
     assert "git checkout" in item and "--restore" in item
     assert f"queued as Q-{YYMMDD}-1" in r.stdout
+
+
+# ---- blank-line separation survives a removal ----
+
+def no_paragraph_under_item(text):
+    """Lines where a col-0 prose line sits directly under a list item (a lazy continuation)."""
+    lines = text.split("\n")
+    return [lines[i + 1] for i in range(len(lines) - 1)
+            if re.match(r"(?:[-*+]|\d+\.)\s", lines[i]) and lines[i + 1].strip()
+            and not re.match(r"(?:[-*+]|\d+\.)\s|\s", lines[i + 1])]
+
+
+def test_resolve_keeps_blank_line_before_following_paragraph(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | a | b\n\nSome intro paragraph.\n\n- Q-1203-2 | c | d\n\n## System observations\n\nIntro.\n")
+    q(tmp_vault, "resolve", "Q-1203-1", "--note", "done")
+    text = read_queue(tmp_vault)
+    assert f"{MARK}\n\nSome intro paragraph.\n\n- Q-1203-2 | c | d\n\n## System observations" in text
+    q(tmp_vault, "resolve", "Q-1203-2", "--note", "done")
+    text = read_queue(tmp_vault)
+    assert f"{MARK}\n\nSome intro paragraph.\n\n## System observations" in text
+    assert no_paragraph_under_item(text) == []
+
+
+def test_archive_keeps_blank_line_before_following_paragraph(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- ~~Q-1203-1 | a | b~~ **Resolved 2026-11-01.** Done.\n\nSome intro paragraph.\n\n"
+                           "- Q-1203-2 | open | ask\n- ~~Q-1203-3 | c | d~~ **Resolved 2026-11-01.** Done.\n\nMore prose.\n")
+    q(tmp_vault, "archive")
+    text = read_queue(tmp_vault)
+    assert f"{MARK}\n\nSome intro paragraph.\n\n- Q-1203-2 | open | ask\n\nMore prose.\n" in text
+    assert no_paragraph_under_item(text) == []
+
+
+def test_archive_all_resolved_keeps_paragraph_and_list_separation(tmp_vault):
+    write_queue(tmp_vault, LEGACY_TAIL)
+    assert no_paragraph_under_item(LEGACY_TAIL) == []
+    q(tmp_vault, "archive", "--all-resolved")
+    text = read_queue(tmp_vault)
+    assert no_paragraph_under_item(text) == []
+    assert "- Q-1129-1 | Invented package rebuilt | Upload it. **2026-12-03 (VERIFY, person):** your action: upload.\n\nLive judgement items only.\n" in text
+    assert "\n\n\n" not in text.split("## Previous run (log)")[0]
+
+
+def test_generator_drop_of_archived_item_keeps_separation(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | a | b\n\nProse.\n")
+    q(tmp_vault, "resolve", "Q-1203-1", "--note", "done")
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | a | b\n\nProse.\n")       # a stale copy brings it back
+    gen(tmp_vault)
+    text = read_queue(tmp_vault)
+    assert "Q-1203-1 |" not in text and f"{MARK}\n\nProse.\n" in text
+
+
+def test_resolve_last_item_keeps_blank_line_under_previous_item(tmp_vault):
+    write_queue(tmp_vault, f"{MARK}\n\n- Q-1203-1 | a | b\n- Q-1203-2 | c | d\n\nSome intro paragraph.\n")
+    q(tmp_vault, "resolve", "Q-1203-2", "--note", "done")
+    assert f"- Q-1203-1 | a | b\n\nSome intro paragraph.\n" in read_queue(tmp_vault)

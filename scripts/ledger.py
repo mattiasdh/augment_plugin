@@ -14,7 +14,7 @@ never rewritten, so lines already in it are read against the legacy schemas
     append(vault, entries)   all or nothing: one write, flushed and fsynced, under a lock
     source_entry(...), wiki_entry(...), run_marker(...)   builders
     queue_id(...), QUEUE_ID_RE, GATE_ID_RE                the queue-id grammar
-    item_is_struck(...), item_is_held(...)                a queue item's state, as `queue.py` writes it
+    item_is_struck(...), item_is_held(...)                a queue item's state, as `verify_queue.py` writes it
 """
 import json
 import os
@@ -407,7 +407,7 @@ def queue_id(type_, day, existing):
 # ---- queue item state ----
 #
 # A queue item is one bullet in the curated tail of augment_wiki/verify-queue.md:
-# `- <ID> | <text> | <ask>` followed by stamped notes. `queue.py` writes the notes below;
+# `- <ID> | <text> | <ask>` followed by stamped notes. `verify_queue.py` writes the notes below;
 # the legacy items the person and the sweeps wrote by hand carry the same stamp.
 
 _BULLET = r"(?:\d+\.|[-*+])\s+"
@@ -440,7 +440,7 @@ def item_is_held(text):
 
     `text` is the item's whole entry (its first line and any continuation). The newest
     stamp decides, so an item held weeks ago and asked again is open again. A stamp is
-    the marker `queue.py hold` writes (`**YYYY-MM-DD (VERIFY, person): held** <note>`), or,
+    the marker `verify_queue.py hold` writes (`**YYYY-MM-DD (VERIFY, person): held** <note>`), or,
     for the legacy items, `**YYYY-MM-DD (VERIFY, person):** <note>` whose note opens with
     `hold` or `held`. A struck item is not held; it is resolved."""
     if item_is_struck(text.lstrip().splitlines()[0] if text.strip() else ""):

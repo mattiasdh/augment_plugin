@@ -8,11 +8,11 @@ four unresolved items). Resolved items leave the live tail for
 `augment_wiki/verify-queue.archive.md`, append-only, newest last; the live tail keeps open
 and held items, the System observations that are not struck, and the latest run log.
 
-    python3 queue.py <vault> add --type Q|CV|MB|RM|SL --text TEXT --ask ACTION [--date YYYY-MM-DD]
-    python3 queue.py <vault> hold ID --note NOTE
-    python3 queue.py <vault> resolve ID --note NOTE
-    python3 queue.py <vault> list
-    python3 queue.py <vault> archive [--all-resolved]
+    python3 verify_queue.py <vault> add --type Q|CV|MB|RM|SL --text TEXT --ask ACTION [--date YYYY-MM-DD]
+    python3 verify_queue.py <vault> hold ID --note NOTE
+    python3 verify_queue.py <vault> resolve ID --note NOTE
+    python3 verify_queue.py <vault> list
+    python3 verify_queue.py <vault> archive [--all-resolved]
 
 Item format, as written and read back (`ledger.py` holds the grammar and the state tests):
 
@@ -34,8 +34,8 @@ to repeat.
 
 Importable: `Queue` (parse and render the tail), `add_item`, `hold_item`, `resolve_item`,
 `live_items`, `archive_resolved`, `merge_observations`, `drop_archived`,
-`archived_ids`. Load it by path (`importlib`), not as `import queue`: the name is the
-standard library's too.
+`archived_ids`. It is named `verify_queue.py`, not `queue.py`, so that a script run from
+`scripts/` never shadows the standard library's `queue` module.
 
 Exit 0 on success, 1 when an id is not in the live tail, 2 on a usage error.
 """
@@ -54,7 +54,7 @@ RUNLOG = "## Previous run (log)"
 OBS_INTRO = ("Self-improvement items the cycle noticed that are not critical findings (DREAM). "
              "A standing list; a declined item is struck so it is not re-proposed each sweep.")
 ARCHIVE_HEAD = ("# Verify queue archive\n\n"
-                "Resolved items moved out of `verify-queue.md` by `queue.py`, append-only, newest last. "
+                "Resolved items moved out of `verify-queue.md` by `verify_queue.py`, append-only, newest last. "
                 "Nothing here is outstanding.\n\n")
 
 _ENTRY_START = re.compile(r"(?:\d+\.|[-*+])\s|~~(?!~)")
@@ -123,7 +123,7 @@ def parse_blocks(lines):
                     fenced = not _FENCE.match(nxt)
                 elif _FENCE.match(nxt) and nxt[:1] in " \t":
                     fenced = True
-                elif nxt[:1] in " \t":
+                elif nxt.strip() and nxt[:1] in " \t":
                     pass
                 elif not nxt.strip() and _indented_after(lines, j):
                     pass
@@ -145,6 +145,30 @@ def _indented_after(lines, j):
         if lines[k].strip():
             return lines[k][:1] in " \t"
     return False
+
+
+def without(blocks, drop):
+    """`blocks` minus those for which `drop(block)` is true, keeping the blank-line separation.
+
+    The blank line after an entry belongs to the text that follows it, so removing the
+    entry leaves that text's blank line beside the one before the entry; the doubled
+    blank is dropped, so a neighbouring paragraph or heading never ends up directly
+    under a list item (a lazy continuation in CommonMark)."""
+    kept, gap = [], False
+    for b in blocks:
+        if drop(b):
+            gap = True
+            continue
+        if gap and b.kind == "text" and kept and kept[-1].kind == "text" \
+                and kept[-1].lines and not kept[-1].lines[-1].strip():
+            lines = list(b.lines)
+            while lines and not lines[0].strip():
+                lines.pop(0)
+            b = Block("text", lines) if lines else None
+        gap = False
+        if b is not None:
+            kept.append(b)
+    return kept
 
 
 class Section:
@@ -383,7 +407,7 @@ def _replace_block(section, old, new_lines):
             if new_lines:
                 blocks[i] = Block(b.kind, new_lines)
             else:
-                del blocks[i]
+                blocks = without(blocks, lambda x, target=b: x is target)
             section.set_blocks(blocks)
             return
     raise QueueError("internal: block not found")
@@ -451,13 +475,14 @@ def archive_resolved(vault, all_resolved=False):
                 s.lines = _log_lines(pre, entries[keep])
             continue
         is_obs = s.name == OBS
-        blocks, kept = s.blocks(), []
-        for b in blocks:
-            take = b.struck and (all_resolved or (b.id and not is_obs))
-            if take:
+        blocks = s.blocks()
+
+        def take(b, is_obs=is_obs):
+            if b.struck and (all_resolved or (b.id and not is_obs)):
                 moved["obs" if is_obs else "items"].append(b.lines)
-            else:
-                kept.append(b)
+                return True
+            return False
+        kept = without(blocks, take)
         if len(kept) != len(blocks):
             s.set_blocks(kept)
     chunks = moved["items"] + moved["obs"] + moved["logs"]
@@ -479,7 +504,7 @@ def drop_archived(text, vault):
         if s.name in (OBS, RUNLOG):
             continue
         blocks = s.blocks()
-        kept = [b for b in blocks if not (b.id and b.id in gone)]
+        kept = without(blocks, lambda b: bool(b.id and b.id in gone))
         if len(kept) != len(blocks):
             s.set_blocks(kept)
             changed = True
@@ -529,7 +554,7 @@ def merge_observations(text, vault):
 # ---- command line ----
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="queue.py", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="verify_queue.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("vault")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add")
@@ -565,7 +590,7 @@ def main(argv=None):
             i, o, l = archive_resolved(args.vault, args.all_resolved)
             print(f"archived {i} item(s), {o} observation(s), {l} run log(s) to {ARCHIVE_REL}")
     except QueueError as err:
-        print(f"queue.py: {err}", file=sys.stderr)
+        print(f"verify_queue.py: {err}", file=sys.stderr)
         sys.exit(1)
 
 

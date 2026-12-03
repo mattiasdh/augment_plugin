@@ -33,7 +33,7 @@ Deterministic implementations, **run and never read into context**. Every one ta
 | `sync_source_state.py` | Writes each processed source's `augment:` (`#processed #linked` or `#unlinked`) and `wiki:` lines together from the index, never one without the other. Run after compaction; frontmatter only, hash-checked per file; a status the person set (`#excluded`, `#to-process`) is reported as a `CONFLICT`, never overwritten. `sync_backlinks.py` is a deprecated alias for it. |
 | `source_write.py` | The only writer into a person's source: `set` a system key (`augment:` limited to the four statuses, `created:`, `updated:`, `assisted_by:`), hash-checked to stay unchanged, or add a `callout`, checked to alter no existing text. Both tiers use it. |
 | `migrate_hash_v2.py` | One-time: re-stamps a vault's ledger from the pre-v2026-09-24 hash to the frontmatter-excluding one. Dry run by default; refuses while any source has drifted. |
-| `queue.py` | Owns the curated tail of `verify-queue.md`: `add --type --text --ask` (prints the id), `hold ID --note`, `resolve ID --note` (moves the item to `verify-queue.archive.md`), `list`, `archive [--all-resolved]`. Never edit the tail by hand. |
+| `verify_queue.py` | Owns the curated tail of `verify-queue.md`: `add --type --text --ask` (prints the id), `hold ID --note`, `resolve ID --note` (moves the item to `verify-queue.archive.md`), `list`, `archive [--all-resolved]`. Never edit the tail by hand. |
 | `observe.py` | Logs a System observation (`add --where --what --fix`) as a pending file that `gen_verify_queue.py` merges into the queue; a subagent reports it in its result instead. |
 
 ## Generators

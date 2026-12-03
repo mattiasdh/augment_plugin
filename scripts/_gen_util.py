@@ -9,15 +9,14 @@ FM = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
 
 
 def load_queue():
-    """`scripts/queue.py` loaded by its path, under the module name `augment_queue`.
+    """`scripts/verify_queue.py` loaded by its path, under the module name `augment_queue`.
 
-    The file is called `queue.py` (the command the skills name), which is also the name of
-    a standard-library module, so it is never imported as `import queue`: a script directory
-    on `sys.path` would then shadow the standard one for every module that needs it."""
+    The generators load it this way, rather than with `import verify_queue`, so the
+    module is the same object wherever they run from and no import-path order matters."""
     import importlib.util
     mod = sys.modules.get("augment_queue")
     if mod is None:
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queue.py")
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify_queue.py")
         spec = importlib.util.spec_from_file_location("augment_queue", path)
         mod = importlib.util.module_from_spec(spec)
         sys.modules["augment_queue"] = mod

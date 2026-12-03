@@ -536,7 +536,7 @@ def from_detect(vault, auto=False, run=None):
 
 
 def queue_signal(vault, reasons, groups, run=None):
-    """Queue the exceptional-deletion signal as one `Q` item (`queue.py add`); the lines to print.
+    """Queue the exceptional-deletion signal as one `Q` item (`verify_queue.py add`); the lines to print.
 
     The text names the reasons and the run, the ask gives the restore line of each deleting
     commit. A queue that cannot be written is reported, never fatal: the signal has

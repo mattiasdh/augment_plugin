@@ -227,7 +227,7 @@ def read_queue_pending(root, valid):
         tail = tail[:nxt.start()]
     # An item is outstanding while it awaits the person's answer. A struck item is
     # resolved, and one answered with hold is held, which is an answer: neither gates a
-    # new slice (`ledger.item_is_held` reads the marker `queue.py hold` writes and the
+    # new slice (`ledger.item_is_held` reads the marker `verify_queue.py hold` writes and the
     # legacy stamped notes). The entry decides, so a continuation line of a held item
     # is held with it.
     ids, pending_pairs = set(), {}
