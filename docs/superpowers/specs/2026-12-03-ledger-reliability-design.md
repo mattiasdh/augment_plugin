@@ -21,7 +21,7 @@ Evidence: a read-only audit of 2026-12-03 (a 19-row table of hand steps and scri
 
 1. Every new ledger line, from any surface (scripts, the Tier 2 runner's `append_history`, the connector's `append_history`), is built or checked against one definition of the current entry shapes, and refused if malformed.
 2. No skill instructs Claude to hand-write JSON into `history.jsonl`, `index.jsonl` or the queue for any of the operations in scope.
-3. Renames made outside Claude, mostly in Obsidian, are digested by the nightly run without waiting for a sweep: one command records the rename and repoints every citing note, ledger and text, and conformance fails when any note cites a retired path. Deletions stay the person's call.
+3. Renames made outside Claude, mostly in Obsidian, are digested by the nightly run without waiting for a sweep: one command records the rename and repoints every citing note, ledger and text, and conformance fails when any note cites a retired path. Deletions are recorded too, and exceptional ones are signalled for recovery.
 4. A sweep is closed with one command: marker, compaction, backlinks, views, conformance, commit, push.
 5. The queue's live items are separated from resolved history, with one id grammar the gates understand.
 6. The proven defects named in sections 3 to 7 are fixed.
@@ -98,11 +98,13 @@ Callers migrated to it: `apply_keywords.py`, `apply_aliases.py`, `undo_run.py`, 
 
 ### 4. `record_rename.py` (C shape)
 
-**Who records what.** Most moves and renames happen in Obsidian, outside Claude, so the nightly cycle is where they are first seen, and it records them itself when the evidence leaves no doubt. The existing rule, "a missing file is queued, never resolved by the cycle" (`skills/dream/SKILL.md`, `reference/statuses.md` "Renames and deletions"), exists because a deletion and a loss look the same. A rename whose content reappears byte-identical at a new path is neither: nothing was lost, and the hash proves where it went. So the rule is narrowed, not dropped:
+**Who records what.** Most moves, renames and deletions happen in Obsidian, outside Claude, so the nightly cycle is where they are first seen, and it records them itself. The existing rule, "a missing file is queued, never resolved by the cycle" (`skills/dream/SKILL.md`, `reference/statuses.md` "Renames and deletions"), assumed a missing file might be a loss. It is not: in this vault a file disappears only because mdh deleted it, or because Claude deleted it with mdh's explicit approval (decided by mdh, 2026-12-03). The rule is replaced:
 
 - **Recorded by the nightly cycle, unattended:** a missing source whose hash matches exactly one unindexed file under the same scope path (detect's exact `RENAME`). It is an autonomous write, carrying `auto` and the run id, listed in the queue's Applied-unattended section for the sweep to audit, and revertible by `undo_run.py`.
 - **Recorded by the cycle and its notes rebuilt the same night:** an *edited* rename, one unique candidate keeping at least 80% of the old file's lines in git, when git also shows the move. The new hash is recorded, the citing notes are marked `#stale`, and the cycle's own rebuild phase recompiles them that night. Also autonomous and audited.
-- **Still queued for the person:** an ambiguous rename (several candidates, or an edited rename with no git evidence, as on a shallow clone) and every deletion. Recording these follows the person's answer, as today.
+- **Recorded by the cycle as a deletion:** a missing source with no rename candidate. Its entry becomes `deleted`; its citing notes keep the citation as a record of what was read (the least destructive of the three options in `reference/statuses.md`), and the sweep can still turn that into a rebuild or a supersession. Autonomous and audited like the rest.
+- **Exceptional deletions are signalled for recovery**, at the top of the queue and in the next briefing, with the commit that removed the files and the one `git restore`/`git checkout <commit>^ -- <paths>` line that brings them back. Exceptional means any of: a whole declared folder or subfolder gone, five or more sources gone in one night, or a deleted source that wiki notes cite. They are still recorded, since the deletion was intended; the signal exists so a mistaken bulk delete is noticed while it is cheap to undo. A recorded path that reappears on disk is reported by `detect_changes.py` (section 3) and re-activated by `record_rename.py --restore PATH`, which appends a fresh entry and drops the keep marks. *My call* on the thresholds.
+- **Still queued for the person:** only an ambiguous rename (several candidates, or an edited rename with no git evidence, as on a shallow clone). Recording it follows the person's answer.
 
 `reference/statuses.md` and `skills/dream/SKILL.md` are rewritten to say this. *My call* on the edited-rename threshold: the 80% that `detect_changes.py` already uses.
 
@@ -117,7 +119,7 @@ Callers migrated to it: `apply_keywords.py`, `apply_aliases.py`, `undo_run.py`, 
 3. appends every citing wiki note's entry with `compiled_from` repointed, keeping the hash, and rewrites the citation text where the basename changed (above); the citing set is the union of the index's `compiled_from` and the source's `produced`;
 4. runs compaction, `sync_source_state.py` and conformance, and prints the result.
 
-`record_rename.py <vault> --deleted OLD --keep|--rebuild|--supersede` records a confirmed deletion with the person's choice for its citing notes, the three options `reference/statuses.md` already sets out: keep the citation as a record of what was read (recorded on each note's ledger entry, so conformance allows it), mark the notes `#stale` for the next cycle to rebuild without it, or mark them for supersession. The command records the choice; it does not make it. Idempotent: a pair already recorded is reported and skipped.
+`record_rename.py <vault> --deleted OLD [--keep|--rebuild|--supersede]` records a deletion with the choice for its citing notes, the three options `reference/statuses.md` sets out: keep the citation as a record of what was read (recorded on each note's ledger entry, so conformance allows it; the default, and the nightly path), mark the notes `#stale` for the next cycle to rebuild without it, or mark them for supersession (the person's choice at the sweep). `--from-detect --auto` records deletions with `--keep` and prints the exceptional-deletion signal. Idempotent: a path already recorded is reported and skipped.
 
 ### 5. `verify_close.py` (C shape)
 
@@ -149,7 +151,7 @@ A sweep that wrote nothing does not commit (the existing rule).
 Every instruction to hand-write ledger JSON, edit the queue tail, or tag a status by hand, for the operations in scope, is replaced by the command:
 
 - `skills/verify/SKILL.md`: rename/deletion step (`record_rename.py`), batch apply with the exact commands and flags (`apply_keywords.py --reason --run`, `dismiss_pairs.py`), queue edits (`queue.py`), close (`verify_close.py`).
-- `skills/dream/SKILL.md`: renames recorded in the drift phase with `record_rename.py --from-detect --auto --run`, ambiguous ones and deletions queued; run marker (`ledger.py` via `run_marker`), status sync, queue reconciliation, the undo claim, the "three files in rules/" count.
+- `skills/dream/SKILL.md`: renames recorded in the drift phase with `record_rename.py --from-detect --auto --run`, deletions recorded with `--keep` and exceptional ones signalled, ambiguous renames queued; run marker (`ledger.py` via `run_marker`), status sync, queue reconciliation, the undo claim, the "three files in rules/" count.
 - `skills/process/SKILL.md`, `skills/mint/SKILL.md`: source and wiki entries through `ledger.py` (a small `note_record.py` command wraps the builders for the skill's use).
 - `reference/statuses.md`, `reference/scope-and-index.md`, `rules/surfaces.md` (the Tier 2 and connector rows that name these operations).
 
@@ -171,7 +173,7 @@ Past ledger lines in old shapes are left as they are.
 ## Success criteria
 
 - Conformance on the vault reports the two stale citations as defects before the repair and none after.
-- A rename made in Obsidian is recorded by the next night's run with its citations repointed, and appears in Applied-unattended; only ambiguous renames and deletions reach the sweep.
+- A rename made in Obsidian is recorded by the next night's run with its citations repointed, and appears in Applied-unattended; a deletion is recorded the same way, an exceptional one is signalled with its recovery command, and only ambiguous renames reach the sweep as questions.
 - After one week of nightly runs: no hand-written ledger line in the DREAM commits (checked by `ledger.py`'s validation having been the only write path), no `wiki:`-only source, run markers in one shape.
 - The live queue holds only open items; the batch gate fires on an outstanding `CV`, `MB`, `RM` or `SL` id in either form.
 
