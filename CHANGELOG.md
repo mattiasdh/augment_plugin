@@ -28,6 +28,7 @@ Final-review fixes:
 - `sync_source_state.py` corrects any `augment:` value whose first tag is `#processed` (a bare `#processed`, an extra tag) instead of reporting it as a `CONFLICT`.
 - `note_record.py wiki --set status=...` writes the note's frontmatter `status:` too, through the one status writer `record_rename.py` uses (`scripts/_note_status.py`), which now keeps the newline of an empty `status:`, quotes an unquoted `#status`, passes non-UTF-8 bytes through and inserts after a multi-line `type:` or `kind:`.
 - `record_rename.py --from-detect` says `nothing to record` on a quiet night, and a deleted excluded source renamed at the sweep stays `excluded`.
+- The vault-wide rename search skips the declared skills root, and an empty-body source (frontmatter only) never has a rename candidate, in scope or vault-wide, so deleting one is recorded as a deletion instead of reappearing nightly as an ambiguous match against every other empty file.
 - `verify_close.py --id RUN_ID` writes the marker under the id the sweep fixed with `run_marker.py <vault> verify --next-id`, which the verify skill now passes to every `--run`; the close adds paths literally, and a merge git refuses before starting no longer advises `git merge --abort`.
 - `ledger.infer_kind` no longer raises on a `kind` that is a list or an object; the connector's `append_history` description names the write profile; `scripts/README.md` no longer lists `--remove` for `apply_aliases.py` and says `apply_keywords.py` writes frontmatter.
 

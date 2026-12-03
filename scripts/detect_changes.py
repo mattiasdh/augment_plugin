@@ -78,10 +78,11 @@ try:
 except ImportError:
     sys.exit(f"PyYAML missing for {sys.executable}: run '{sys.executable} -m pip install --user pyyaml'")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hash_source import content_hash
-from _gen_util import source_path, scope_of
+from hash_source import content_hash, content_hash_bytes
+from _gen_util import source_path, scope_of, skills_root
 
 RETIRED = ("deleted", "renamed")
+EMPTY_HASH = content_hash_bytes(b"")     # the hash of any file whose body is empty after frontmatter
 EDITED_OVERLAP = 0.8
 
 
@@ -179,7 +180,10 @@ def likely_rename(missing_id, missing_hash, root, config, indexed=None):
     (`26-06 X.md` to `C26-06 X/C26-06 X.md`) is found by its content hash alone.
     Ids in `indexed` (the index's live sources) are never candidates, since an indexed
     file with the same body is a duplicate of another source rather than this one's
-    new home."""
+    new home. An empty-body source (frontmatter only) has no candidate: its hash is shared
+    by every such file, so it is no evidence of a rename."""
+    if missing_hash == EMPTY_HASH:
+        return []
     known = {nfc(i) for i in (indexed or ())}
     base = nfc(os.path.basename(missing_id))
     matches = []
@@ -196,17 +200,21 @@ def likely_rename(missing_id, missing_hash, root, config, indexed=None):
 STRUCTURAL = ("augment_wiki", "augment_memory", "augment_plugin")
 
 
-def vault_candidates(missing_id, missing_hash, root, indexed=None):
+def vault_candidates(missing_id, missing_hash, root, indexed=None, config=None):
     """Every unindexed file anywhere in the vault carrying `missing_id`'s recorded hash, as
     sorted NFC ids: the search for a move across scope folders, run when the scope path holds
     no candidate. The wiki, the memory, the plugin and dot-folders are never sources and are
-    skipped; folders the config ignores or rules out are searched, since a file moved there
-    is not a deletion."""
+    skipped, and so is the skills root `config.yaml` declares (never a source; nothing extra
+    is skipped when none is declared); folders the config ignores or rules out are searched,
+    since a file moved there is not a deletion. An empty-body hash never matches."""
+    if missing_hash == EMPTY_HASH:
+        return []
     known = {nfc(i) for i in (indexed or ())}
+    skip = STRUCTURAL + ((skills_root(root, config),) if skills_root(root, config) else ())
     out = []
     for p in _md_files(root):
         rel = rel_id(p, root)
-        if rel.split("/")[0] in STRUCTURAL or rel in known or rel == nfc(missing_id):
+        if any(rel == d or rel.startswith(d + "/") for d in skip) or rel in known or rel == nfc(missing_id):
             continue
         if _hash(p) == missing_hash:
             out.append(rel)
@@ -395,7 +403,7 @@ def _scan(root):
             edited = bool(cands)
             checked = have_text or state == "full"
         if not cands:
-            cands = vault_candidates(old, e["hash"], root, live)
+            cands = vault_candidates(old, e["hash"], root, live, config)
             cross = bool(cands)
         targets.update(cands)
         if len(cands) == 1:

@@ -997,3 +997,13 @@ def test_rename_of_a_deleted_excluded_source_stays_excluded(tmp_repo_vault):
 def test_from_detect_quiet_night_says_nothing_to_record(tmp_repo_vault):
     out = ok(tmp_repo_vault, "--from-detect", "--auto", "--run", RUN)
     assert out.strip() == "nothing to record: no source renamed, deleted or back on disk", out
+
+
+def test_empty_body_deletion_recorded_with_empty_files_elsewhere(tmp_repo_vault):
+    from test_detect_changes import empty_vault
+    v = empty_vault(tmp_repo_vault)
+    git(v, "rm", "-q", SOURCE_ID)
+    commit(v, "delete empty-body source")
+    out = ok(v, "--from-detect", "--auto", "--run", RUN)
+    assert f"RECORDED  DELETED  {SOURCE_ID}" in out, out
+    assert "NOT RECORDED" not in out

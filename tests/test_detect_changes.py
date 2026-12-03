@@ -156,3 +156,68 @@ def test_json_cross_scope_candidate(tmp_repo_vault):
     r = [o for o in objs if o.get("old") == SOURCE_ID][0]
     assert (r["type"], r["new"], r["cross"], r["git"], r["in_scope"]) == ("rename", new, True, True, True)
     assert f"RENAME (moved out of its scope path)  {SOURCE_ID} => {new}" in detect(v).splitlines()
+
+
+EMPTY_BODY = "---\ntitle: Placeholder\n---\n"
+SKILLS = "augment_skills/_plugins/demo/evals/graders"
+
+
+def empty_vault(v):
+    """The repo vault whose one source has an empty body, with empty-body files elsewhere:
+    in the scope folder, in another folder, and under a declared skills root."""
+    from hash_source import content_hash_bytes
+    h = content_hash_bytes(b"")
+    cfg = v / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + "skills:\n  root: augment_skills\n",
+                   encoding="utf-8")
+    (v / SOURCE_ID).write_text(EMPTY_BODY, encoding="utf-8")
+    append_index(v, dict(source(v, SOURCE_ID), hash=h))
+    for d in ("notes/10-19 Practice/other-a.md", "notes/20-29 Else/other-b.md",
+              f"{SKILLS}/g1.md", f"{SKILLS}/g2.md"):
+        (v / d).parent.mkdir(parents=True, exist_ok=True)
+        (v / d).write_text(EMPTY_BODY, encoding="utf-8")
+    commit(v, "empty-body layout")
+    return v
+
+
+def test_empty_body_deletion_is_a_deletion_not_ambiguous(tmp_repo_vault):
+    v = empty_vault(tmp_repo_vault)
+    git(v, "rm", "-q", SOURCE_ID)
+    commit(v, "delete empty-body source")
+    (o,) = objects(v)
+    assert (o["type"], o["candidates"], o["cross"]) == ("missing", [], False)
+    assert f"MISSING  {SOURCE_ID}  candidates=0" in detect(v).splitlines()
+
+
+def test_empty_body_new_file_in_same_commit_is_not_a_rename(tmp_repo_vault):
+    v = empty_vault(tmp_repo_vault)
+    git(v, "rm", "-q", SOURCE_ID)
+    (v / "notes/10-19 Practice/tiny-new.md").write_text(EMPTY_BODY, encoding="utf-8")
+    commit(v, "delete and add a frontmatter-only file")
+    (o,) = objects(v)
+    assert o["type"] == "missing" and o["candidates"] == []
+
+
+def test_skills_root_exact_match_is_never_a_candidate(tmp_repo_vault):
+    v = tmp_repo_vault
+    cfg = v / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + "skills:\n  root: augment_skills\n",
+                   encoding="utf-8")
+    twin = v / "augment_skills" / "demo" / "twin.md"
+    twin.parent.mkdir(parents=True)
+    twin.write_text(REPO_SOURCE_TEXT, encoding="utf-8")
+    git(v, "rm", "-q", SOURCE_ID)
+    commit(v, "delete, with a same-body file under the skills root")
+    (o,) = objects(v)
+    assert o["type"] == "missing" and o["candidates"] == []
+
+
+def test_vault_candidates_without_a_skills_root_still_searches_everywhere(tmp_repo_vault):
+    v = tmp_repo_vault
+    twin = v / "augment_skills" / "demo" / "twin.md"
+    twin.parent.mkdir(parents=True)
+    twin.write_text(REPO_SOURCE_TEXT, encoding="utf-8")
+    git(v, "rm", "-q", SOURCE_ID)
+    commit(v, "no skills root declared")
+    (o,) = objects(v)
+    assert o["candidates"] == ["augment_skills/demo/twin.md"]
