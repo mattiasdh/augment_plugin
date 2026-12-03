@@ -139,3 +139,19 @@ def test_repoint_dead_end_refused(tmp_vault):
     retire(tmp_vault, "renamed", renamed_to="notes/10-19 Practice/nowhere.md")
     code, out = run_fix(tmp_vault, [str(tmp_vault), "--repoint", SOURCE_ID])
     assert code == 1 and "dead-ends" in out
+
+
+def test_repoint_with_differing_hash_closes_clean(tmp_vault):
+    rename_fixture(tmp_vault, 1)
+    wiki = tmp_vault / "augment_wiki"
+    rows = [json.loads(l) for l in (wiki / "index.jsonl").read_text().splitlines() if l.strip()]
+    for r in rows:
+        if r["id"].endswith("moved-0.md"):
+            r["hash"] = "ffffffff"          # the live source changed after the note was compiled
+    write_jsonl(wiki / "index.jsonl", rows)
+    write_jsonl(wiki / "history.jsonl", rows)
+    _, out = run(tmp_vault)
+    code, fixed = run_fix(tmp_vault, fix_args(out, "renamed"))
+    assert code == 0 and "marked #stale" in fixed, fixed
+    _, out = run(tmp_vault)
+    assert "retired source" not in out and "index/status divergence" not in out, out

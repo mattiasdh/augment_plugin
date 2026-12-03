@@ -242,6 +242,43 @@ def rewrite_citations(note_path, old_base, new_base):
     return n
 
 
+def set_status_bytes(raw, status):
+    """The note's bytes with its frontmatter `status:` line set to `status`: the one line
+    changes (quote style and line ending kept), or is inserted after `type:`/`kind:` when
+    absent. A note with no frontmatter is returned unchanged."""
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    lines = raw[len(bom):].decode("utf-8").splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        return raw
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---"), None)
+    if end is None:
+        return raw
+    eol = "\r\n" if lines[0].endswith("\r\n") else "\n"
+    for i in range(1, end):
+        m = re.match(r"status:(\s*)(?:(['\"])[^'\"]*\2|\S*)(.*?)(\r?\n?)$", lines[i])
+        if m:
+            q = m.group(2) or ""
+            lines[i] = f"status:{m.group(1) or ' '}{q}{status}{q}{m.group(3)}{m.group(4)}"
+            break
+    else:
+        at = max([i for i in range(1, end) if re.match(r"(type|kind):", lines[i])] or [0]) + 1
+        lines.insert(at, f'status: "{status}"{eol}')
+    return bom + "".join(lines).encode("utf-8")
+
+
+def stage_status(vault, files, w, status):
+    """Add the note's frontmatter status write to `files` (folding into a staged rewrite)."""
+    path = os.path.join(vault, w)
+    staged = next((i for i, (p, _) in enumerate(files) if p == path), None)
+    if staged is None and not os.path.exists(path):
+        return
+    if staged is None:
+        with open(path, "rb") as f:
+            files.append((path, set_status_bytes(f.read(), status)))
+    else:
+        files[staged] = (path, set_status_bytes(files[staged][1], status))
+
+
 # ---- recording ----
 
 def _mark(entry, auto, run):
@@ -344,6 +381,8 @@ def record_pair(vault, old, new, edited=False, auto=False, run=None):
             f"; {n} citation occurrence(s) rewritten in the note text" if n else "")
         over["rewrote"] = {"from": ob, "to": nb, "count": n}
         entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
+        if changed:
+            stage_status(vault, files, w, "#stale")
         out.append(f"  repointed {w} (text: {n})" + ("  marked #stale" if changed else ""))
     out += [f"  skipped {w}: cited, but no ledger entry and no file" for w in skipped]
     _write(vault, entries, files)
@@ -371,11 +410,13 @@ def record_deletion(vault, old, choice="keep", auto=False, run=None):
     entries = [_mark(e, auto, run)]
     citing, skipped = _citing(vault, state, old)
     out = [f"RECORDED  DELETED  {old}  ({choice}: {len(citing)} citing note(s))"]
+    files = []
     for w in citing:
         entries.append(_choice_entry(vault, w, old, choice, auto, run, d))
+        _stage_choice(vault, files, w, choice)
         out.append(f"  {choice} {w}")
     out += [f"  skipped {w}: cited, but no ledger entry and no file" for w in skipped]
-    _write(vault, entries, [])
+    _write(vault, entries, files)
     return out
 
 
@@ -396,6 +437,11 @@ def _choice_entry(vault, w, old, choice, auto, run, d):
     return ledger.wiki_entry(vault, w, note, auto, run, **over)
 
 
+def _stage_choice(vault, files, w, choice):
+    if choice in ("rebuild", "supersede"):
+        stage_status(vault, files, w, "#stale" if choice == "rebuild" else "#flagged")
+
+
 def _lacks_choice(cur, old, choice):
     if choice == "keep":
         return old not in {nfc(k) for k in cur.get("keep_citation") or []}
@@ -413,11 +459,12 @@ def _apply_choice(vault, state, old, choice, auto, run):
     if not todo:
         return [f"already recorded: {old} deleted"]
     out = [f"RECORDED  DELETED  {old}  (already deleted; {choice} applied to {len(todo)} citing note(s))"]
-    entries = []
+    entries, files = [], []
     for w in todo:
         entries.append(_choice_entry(vault, w, old, choice, auto, run, d))
+        _stage_choice(vault, files, w, choice)
         out.append(f"  {choice} {w}")
-    _write(vault, entries, [])
+    _write(vault, entries, files)
     return out
 
 
@@ -485,6 +532,8 @@ def record_repoint(vault, old, auto=False, run=None):
                                                       "differs from the one compiled from. Rebuild queued.")
         note = f"citation repointed: {old} => {live}" + (f"; {n} citation occurrence(s) rewritten" if n else "")
         entries.append(ledger.wiki_entry(vault, w, note, auto, run, **over))
+        if changed:
+            stage_status(vault, files, w, "#stale")
         out.append(f"  repointed {w} (text: {n})" + ("  marked #stale" if changed else ""))
     if not entries:
         return [f"nothing to repoint: no note still cites {old}"]

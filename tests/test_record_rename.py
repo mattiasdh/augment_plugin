@@ -626,3 +626,43 @@ def test_deleted_applies_choice_to_recorded_deletion(tmp_repo_vault):
     assert ledger.current_entry(v, NOTE_ID)["keep_citation"] == [SOURCE_ID]
     again = rr(v, "--deleted", SOURCE_ID, "--keep", "--no-post")
     assert "already recorded" in again.stdout
+
+
+def fm_status(path):
+    import re
+    return re.search(r"^status:\s*(.*?)\r?$", (path).read_text(encoding="utf-8-sig"), re.M).group(1)
+
+
+def test_set_status_bytes_keeps_everything_else():
+    raw = b'\xef\xbb\xbf---\r\ntype: "[[concept]]"\r\nstatus: "#current"\r\nsources: []\r\n---\r\n# T\r\nbody\r\n'
+    out = record_rename.set_status_bytes(raw, "#stale")
+    assert out == raw.replace(b'"#current"', b'"#stale"')
+    bare = b"---\ntype: x\nkind: y\nsources: []\n---\nbody\n"
+    assert record_rename.set_status_bytes(bare, "#stale") == \
+        b'---\ntype: x\nkind: y\nstatus: "#stale"\nsources: []\n---\nbody\n'
+    assert record_rename.set_status_bytes(b"no frontmatter\n", "#stale") == b"no frontmatter\n"
+
+
+def test_edited_rename_writes_frontmatter_status(tmp_repo_vault):
+    v = tmp_repo_vault
+    git(v, "mv", SOURCE_ID, NEW_ID)
+    (v / NEW_ID).write_text(REPO_SOURCE_TEXT + "An added edit line.\n", encoding="utf-8")
+    out = rr(v, SOURCE_ID, "=>", NEW_ID, "--edited", "--no-post")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert ledger.current_entry(v, NOTE_ID)["status"] == "#stale"
+    assert fm_status(v / NOTE_ID) == '"#stale"'
+
+
+def test_repoint_crlf_bom_note_keeps_bytes(tmp_repo_vault):
+    v = tmp_repo_vault
+    raw = b"\xef\xbb\xbf" + NOTE.replace("\n", "\r\n").encode()
+    (v / NOTE_ID).write_bytes(raw)
+    src = ledger.current_entry(v, SOURCE_ID)
+    ledger.append(v, [dict(src, status="renamed", renamed_to=NEW_ID),
+                      dict(src, id=NEW_ID, status="processed", hash="deadbeef")])
+    (v / SOURCE_ID).rename(v / NEW_ID)
+    out = rr(v, "--repoint", SOURCE_ID, "--no-post")
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = (v / NOTE_ID).read_bytes()
+    want = raw.replace(b'status: "#current"', b'status: "#stale"').replace(b"[[sample-source]]", b"[[renamed-source]]")
+    assert got == want
