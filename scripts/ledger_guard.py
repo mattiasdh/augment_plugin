@@ -26,6 +26,11 @@ of history into `history.pre-*.jsonl` is recognised and not reported.
 
     python3 ledger_guard.py <vault> [--commits N]
 
+It says how deep it looked: `checked N commits`, and on a shallow clone, where the
+oldest commits' parents are not present, `(M parents missing: shallow clone)`, because a
+clean pass over a truncated history proves less than it appears to. `losses(root, n)`
+still returns the list of losses; `depth(root, n)` returns (commits checked, parents missing).
+
 Exit 0 clean, 1 on an unacknowledged loss, 2 when git is unavailable.
 """
 import _cli
@@ -55,6 +60,25 @@ def acknowledged(root):
                 if isinstance(sha, str) and sha:
                     acks.add(sha)
     return acks
+
+
+def depth(root, max_commits=200):
+    """(commits checked, parents missing) over the same window `losses` reads."""
+    log = _git(root, "log", f"-n{max_commits}", "--format=%H %P").split("\n")
+    pairs = [(l.split()[0], l.split()[1:]) for l in log if l.strip()]
+    # git hides a shallow boundary's parents from `log`; the shallow file names the
+    # commits whose parents are absent, so those are the missing ones.
+    shallow = set()
+    sp = _git(root, "rev-parse", "--git-path", "shallow").strip()
+    sp = sp if os.path.isabs(sp) else os.path.join(root, sp)
+    if os.path.exists(sp):
+        shallow = set(open(sp).read().split())
+    missing = sum(1 for c, _ in pairs if c in shallow)
+    return len(pairs), missing
+
+
+def _depth_text(checked, missing):
+    return f"checked {checked} commits" + (f" ({missing} parents missing: shallow clone)" if missing else "")
 
 
 def losses(root, max_commits=200):
@@ -104,15 +128,17 @@ def main():
     n = int(sys.argv[sys.argv.index("--commits") + 1]) if "--commits" in sys.argv else 200
     try:
         found = losses(root, n)
+        checked, missing = depth(root, n)
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         print(f"ledger guard: git unavailable or not a repository ({e})")
         sys.exit(2)
     if not found:
-        print(f"ledger guard: history.jsonl append-only across the last {n} commits")
+        print(f"ledger guard: history.jsonl append-only, {_depth_text(checked, missing)}")
         return
     for c, p, k in found:
         subject = _git(root, "log", "-1", "--format=%an, %ad: %s", "--date=short", c).strip()
         print(f"LEDGER LOSS {c[:7]} dropped {k} history line(s) present in parent {p[:7]} ({subject})")
+    print(f"ledger guard: {_depth_text(checked, missing)}")
     print("Re-record what was lost (or rule it unnecessary), then append an entry with "
           '"acknowledges": "<sha>" for each commit above.')
     sys.exit(1)
