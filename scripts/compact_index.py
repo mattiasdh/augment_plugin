@@ -34,7 +34,7 @@ ledger on every run and absent when the note was never used. A reader therefore
 never writes the index; it drops a file, and this script projects it.
 """
 import _cli
-import json, os, sys, tempfile
+import hashlib, json, os, sys, tempfile
 
 ROOT = _cli.vault_arg()
 HIST = os.path.join(ROOT, "augment_wiki/history.jsonl")
@@ -44,27 +44,58 @@ USAGE = os.path.join(ROOT, "augment_wiki/usage.jsonl")
 USAGE_PENDING = os.path.join(ROOT, "augment_wiki/usage.pending")
 
 
+def _sha(path):
+    with open(path, "rb") as h:
+        return hashlib.sha256(h.read()).hexdigest()
+
+
+def _merged_marks(path):
+    """{"<file name> <sha256>"} for the pending files already folded into the target."""
+    if not os.path.exists(path):
+        return set()
+    with open(path, encoding="utf-8") as h:
+        return {l.strip() for l in h if l.strip()}
+
+
 def merge_pending(pending=PENDING, target=HIST):
-    """Append the parked files in `pending` to `target`, then remove them. Returns the line count."""
+    """Append the parked files in `pending` to `target`, then remove them. Returns the line count.
+
+    Idempotent per file: the name and sha-256 of every file folded in is recorded, append-only,
+    in `<target>.merged`. A file a sync restores after it was merged (same name, same bytes) is
+    removed without being appended again. The target itself is only ever appended to.
+    """
     if not os.path.isdir(pending):
         return 0
+    marks_path = target + ".merged"
+    marks = _merged_marks(marks_path)
     files = sorted(f for f in os.listdir(pending) if f.endswith(".jsonl"))
-    lines = []
+    lines, new_marks = [], []
     for f in files:
-        for line in open(os.path.join(pending, f), encoding="utf-8"):
-            if line.strip():
-                json.loads(line)          # a torn file stops the merge before anything is written
-                lines.append(line.rstrip("\n") + "\n")
+        path = os.path.join(pending, f)
+        mark = f"{f} {_sha(path)}"
+        if mark in marks:
+            continue
+        new_marks.append(mark)
+        with open(path, encoding="utf-8") as h:
+            for line in h:
+                if line.strip():
+                    json.loads(line)          # a torn file stops the merge before anything is written
+                    lines.append(line.rstrip("\n") + "\n")
     if lines:
         gap = False
         if os.path.exists(target):
             with open(target, "rb") as h:
-                h.seek(0, 2)
-                gap = h.tell() and (h.seek(-1, 2) or h.read(1) != b"\n")
+                size = h.seek(0, 2)
+                if size:
+                    h.seek(-1, 2)
+                    gap = h.read(1) != b"\n"
         with open(target, "a", encoding="utf-8", newline="\n") as h:
             if gap:
                 h.write("\n")
             h.writelines(lines)
+    if new_marks:
+        with open(marks_path, "a", encoding="utf-8", newline="\n") as h:
+            h.write("".join(m + "\n" for m in new_marks))
     for f in files:
         os.remove(os.path.join(pending, f))
     if not os.listdir(pending):
@@ -124,22 +155,36 @@ def main():
     order = []           # first-seen order of ids, for a stable index
     seen = set()
     kept = skipped = 0
+    torn = []
     with open(HIST, encoding="utf-8") as f:
-        for line in f:
+        for n, line in enumerate(f, 1):
             line = line.strip()
             if not line:
+                continue                      # blank lines are legitimate, never torn
+            try:
+                entry = json.loads(line)
+            except ValueError as e:
+                torn.append(f"history.jsonl:{n}: not valid JSON ({e})")
                 continue
-            entry = json.loads(line)
+            i = entry.get("id") if isinstance(entry, dict) else None
+            if not isinstance(i, str) or not i:
+                what = "not a JSON object" if not isinstance(entry, dict) else "no non-empty string id"
+                print(f"LEGACY-REFUSED {n} {what}")
+                continue                      # no id: it cannot be compacted
             if is_run_marker(entry):
                 skipped += 1
-                continue
-            i = entry.get("id")
-            if i is None:
                 continue
             if i not in seen:
                 seen.add(i); order.append(i)
             latest[i] = entry
             kept += 1
+    if torn:
+        for t in torn:
+            print(t, file=sys.stderr)
+        print(f"{len(torn)} torn line(s) in history.jsonl; the index was not written. Repair the "
+              "line(s) named above (the ledger is append-only: restore it from git, do not rewrite it).",
+              file=sys.stderr)
+        sys.exit(1)
 
     retired = {i for i, e in latest.items() if is_retired(e)}
     order = [i for i in order if i not in retired]

@@ -1,0 +1,26 @@
+{"id": "dream-run-2030-01-02", "kind": "dream_run", "ran": "2030-01-02"}
+{"id": "scope", "kind": "scope", "declared": "2030-01-02", "rules": [{"path": "notes/10 Alpha", "in_scope": true, "default": "#to-process"}]}
+
+{"id": "notes/10 Alpha/first-note.md", "kind": "note", "hash": "aaaa1111", "status": "processed", "processed": "2030-01-02", "produced": ["augment_wiki/concept/alpha-idea.md"]}
+{"id": "notes/10 Alpha/second-ref.md", "kind": "reference", "hash": "bbbb2222", "status": "processed", "processed": "2030-01-02", "produced": ["augment_wiki/concept/alpha-idea.md", "augment_wiki/entity/beta-org.md"]}
+{"id": "augment_wiki/concept/alpha-idea.md", "type": "concept", "kind": "principle", "title": "Alpha idea holds", "status": "#current", "compiled": "2030-01-02", "compiled_from": [{"source": "notes/10 Alpha/first-note.md", "hash": "aaaa1111"}], "flags": 0}
+{"id": "augment_wiki/entity/beta-org.md", "type": "entity", "kind": "organisation", "title": "Beta Org", "status": "#current", "compiled": "2030-01-02", "compiled_from": [{"source": "notes/10 Alpha/second-ref.md", "hash": "bbbb2222"}], "flags": 0}
+{"id": "augment_wiki/concept/gamma-tension.md", "type": "tension", "title": "Gamma tension", "status": "#current", "compiled": "2030-01-02", "compiled_from": [], "flags": 1, "auto": true}
+{"id": "augment_wiki/concept/alpha-idea.md", "type": "concept", "kind": "principle", "title": "Alpha idea holds", "status": "#stale", "compiled": "2030-01-02", "compiled_from": [{"source": "notes/10 Alpha/first-note.md", "hash": "aaaa1111"}], "flags": 0, "used": {"opens": 3}}
+{"id": "verify-mint-2030-01-03", "kind": "verify_run", "ran": "2030-01-03", "note": "Minted a theme."}
+{"id": "verify-run-2030-01-04", "kind": "verify_run", "ran": "2030-01-04 07:20", "applied": {"keywords_pairs": ["a<->b"]}}
+{"id": "verify-run-2030-01-05", "kind": "verify_run", "date": "2030-01-05", "acknowledges": "0123456789abcdef0123456789abcdef01234567", "note": "Date-only marker."}
+{"id": "verify-run-2030-01-06", "kind": "verify_run", "ran": "2030-01-06", "audited": 12, "undone": [], "decisions": {"accepted": 2}}
+{"id": "dream-run-2030-01-07", "kind": "dream_run", "ran": "2030-01-07", "phases": {"0": "index compacted", "1": "0 drift"}}
+{"id": "dream-run-2030-01-07-2", "kind": "dream_run", "ran": "2030-01-07", "detected_stale": {"unexpected": 0, "known": []}, "consolidated": {"scope": "10 Alpha"}}
+{"id": "sweep-run-2030-01-08a", "kind": "sweep_run", "ran": "2030-01-08", "model": "test-model", "note": "Sweep."}
+{"id": "comment-run-2030-01-09", "kind": "comment_run", "ran": "2030-01-09", "source": "notes/10 Alpha/first-note.md", "old_hash": "aaaa1111", "new_hash": "cccc3333", "restaled": ["augment_wiki/concept/alpha-idea.md"]}
+{"id": "notes/10 Alpha/first-note.md", "event": "comment", "date": "2030-01-09", "by": "augment/claude-code", "note": "Inline comment, restales the note.", "restales": ["augment_wiki/concept/alpha-idea.md"]}
+{"id": "restyle", "kind": "restyle", "declared": "2030-01-10", "batch": 2, "pending": ["augment_wiki/concept/alpha-idea.md"], "done": []}
+{"id": "config", "kind": "config", "declared": "2030-01-10", "house_language": "en", "source_contexts": [{"path": "notes/10 Alpha", "group_by": "child"}]}
+{"id": "restyle", "kind": "restyle", "retired": true, "closed": "2030-01-11", "completed": 0}
+{"id": "notes/10 Alpha/old-path.md", "kind": "note", "hash": "dddd4444", "status": "renamed", "processed": "2030-01-02", "produced": [], "renamed_to": "notes/10 Alpha/new-path.md", "renamed": "2030-01-12"}
+{"id": "notes/10 Alpha/gone.md", "kind": "reference", "hash": "eeee5555", "status": "deleted", "deleted": "2030-01-12", "processed": "2030-01-02", "produced": []}
+{"id": "notes/10 Alpha/skipped.md", "kind": "note", "status": "excluded", "declared": "2030-01-02"}
+{"id": "notes/10 Alpha/declared.md", "kind": "note", "status": "declared", "declared": "2030-01-02"}
+{"id": "notes/10 Alpha/fix.md", "kind": "correction", "hash": "ffff6666", "status": "processed", "processed": "2030-01-13", "produced": [], "corrects": "augment_wiki/concept/alpha-idea.md"}
