@@ -48,8 +48,8 @@ The remote connector (`connector/`, for Chat on the web and the phone) is the th
 | Change a skill's rule (`reference/skills.md`) | `vault_write` of the reference file, its CHANGELOG line with it | `vault_edit` (one exact passage) or `vault_write`, with `changelog`: one commit |
 | Write a ledger line: a source or note, a rename or deletion, a run marker | `run_script note_record`, `record_rename`, `run_marker` (script names without `.py`); a line no command builds through `augment-runner` `append_history`. Each checks the write profile and refuses a malformed line. Then `run_script compact_index`. | `append_history` only, checked against the same profile and parked in `augment_wiki/history.pending/` because GitHub cannot append; `compact_index.py` merges it at the next script-capable run, recording the file in `history.jsonl.merged` (usage files in `usage.jsonl.merged`), committed with the ledgers. The commands are not available. |
 | Apply, remove or dismiss a convergence pair; write aliases | `run_script apply_keywords [".", "--reason", …, "--run", id, pairs…]`, `run_script dismiss_pairs [".", "--note", …, pairs…]`, `run_script apply_aliases [".", slug, …, "--reason", …]` | Not available (scripts). |
-| Add, hold or resolve a queue item; log a system observation | `run_script verify_queue [".", "resolve", id, "--note", …]`; `run_script observe [".", "add", "--where", …, "--what", …, "--fix", …]` | Not available: the queue is written only by scripts. Name the decision in the reply for the next sweep. |
-| Close a sweep | `run_script verify_close [".", "--summary", …, "--no-push"]`, then `obsidian-git:commit-and-sync` | Not available (scripts). |
+| Add, hold or resolve a queue item or an observation, write the run log; log a system observation | `run_script verify_queue [".", "resolve", id, "--note", …]` (`resolve --observation`, `log --text`); `run_script observe [".", "add", "--where", …, "--what", …, "--fix", …]` | Not available: the queue is written only by scripts. Name the decision in the reply for the next sweep. |
+| Close a sweep | `run_script verify_close [".", "--summary", …, "--no-commit"]` (everything up to the marker, committing nothing), then `obsidian-git:commit-and-sync` | Not available (scripts). |
 | `git pull` | `command_execute` `obsidian-git:pull` | Not needed: every read is the GitHub head. |
 | `git commit` + `git push` | `command_execute` `obsidian-git:commit-and-sync` | Not needed: every write is one commit, made against the head it read. |
 | `git fetch` + compare (freshness) | `run_script check_freshness` (it fetches locally, and never pulls) | Not needed; edits not yet synced from Obsidian are not visible, and `activate` says so. |
@@ -84,7 +84,7 @@ A writing operation also closes the same way in both tiers:
 3. Run `conformance`.
 4. Run `obsidian-git:commit-and-sync`, then confirm with `check_freshness` that the working copy is no longer ahead.
 
-Obsidian Git is the only thing that pushes in Tier 2. The runner never runs git beyond the fetch inside `check_freshness` and the local commit `verify_close --no-push` makes, which Obsidian Git then syncs, so the repository has one writer on that machine.
+Obsidian Git is the only thing that commits in Tier 2. The runner never runs git beyond the fetch inside `check_freshness`, so the repository has one writer on that machine.
 
 **A merge on the editor side can drop the remote's work without a conflict marker.** On 2026-09-24 an Obsidian Git merge kept the local tree whole and lost a pushed PROCESS pass, twelve ledger lines included. `ledger_guard.py`, which conformance runs, reports any commit whose `history.jsonl` lost lines from a parent. A `LEDGER LOSS` advisory goes to the person before anything else:
 

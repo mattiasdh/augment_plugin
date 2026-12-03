@@ -107,3 +107,15 @@ def test_skills_name_the_commands():
     assert "record_rename.py" in t["reference/statuses.md"]
     assert "run_marker.py" in t["reference/scope-and-index.md"]
     assert "history.jsonl.merged" in dream and "history.jsonl.merged" in t["rules/surfaces.md"]
+
+
+def test_fix_round_commands_are_named():
+    """Task 11 fix round: the commands built for the skills are the ones the skills follow."""
+    t = texts()
+    dream, verify, surfaces = t["skills/dream/SKILL.md"], t["skills/verify/SKILL.md"], t["rules/surfaces.md"]
+    assert "dream --next-id" in dream and "dream --id <run-id>" in dream and "log --text" in dream
+    assert "--auto --run <run-id>" in dream and "--processed <date>" in dream
+    assert "resolve --observation" in verify and "--restore PATH" in verify and "~~" not in verify
+    assert "--no-commit" in surfaces and "Obsidian Git is the only thing that commits in Tier 2" in surfaces
+    assert "--add-produced" in t["skills/mint/SKILL.md"]
+    assert "is not recorded" in t["skills/process/SKILL.md"]

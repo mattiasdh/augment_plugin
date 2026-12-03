@@ -33,11 +33,12 @@ Where the vault holds no source folders at all, ask where the person's notes sho
 
 Then, within the folders now in scope, the cycle reports how many sources carry no status. Present them grouped by folder and take a decision in bulk, whole folders at a time rather than note by note. Declaring writes only the status line, does not touch the timestamps and does not change the content hash, so retagging a source that is already processed rebuilds nothing.
 
-**1b. Settle the renames and deletions the cycle left.** The cycle records exact and git-backed renames and deletions itself; the queue holds an ambiguous rename, with its candidates, and a path back on disk (`--restore PATH`). An exceptional deletion signalled at the top comes first: a mistaken one is brought back with its `git checkout` line, then restored. A recorded deletion kept its notes' citations; `--deleted` with another choice rebuilds or supersedes them.
+**1b. Settle the renames and deletions the cycle left.** It records exact and git-backed ones itself; the queue holds an ambiguous rename and a path back on disk. A mistaken exceptional deletion is brought back with its `git checkout` line, then restored. A recorded deletion kept its notes' citations; `--deleted` with another choice rebuilds or supersedes them. Then resolve its queue item.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/record_rename.py" <vault> 'OLD' '=>' 'NEW' [--edited]
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/record_rename.py" <vault> --deleted OLD --keep|--rebuild|--supersede
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/record_rename.py" <vault> --restore PATH
 ```
 
 **2. Triage the inbox.** Propose a destination for each item; the person assigns the address. Discard what will not be returned to.
@@ -65,7 +66,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/undo_run.py" <vault> <run-id> [--only slu
 
 **4. What is left is the judgement the cycle is barred from**: what to take away, what to split, what to supersede, what to contest, and everything in the person's own layer.
 
-**5. Confirm everything else in batch**: merges, splits, tension notes, supersessions, and any system change the cycle proposed. Work the system-observations list the same way, taking a decision on each and applying what is confirmed. An observation has no id: strike a decided one in place (`~~…~~`, its answer after it), the one hand mark in the queue, and `verify_queue.py <vault> archive --all-resolved` moves it out. Nothing touching a rule, a skill or a script is integrated without sign-off here.
+**5. Confirm everything else in batch**: merges, splits, tension notes, supersessions, and any system change the cycle proposed. Work the system-observations list the same way, taking a decision on each and applying what is confirmed. A decided observation leaves with `verify_queue.py <vault> resolve --observation '<its text>' --note`. Nothing touching a rule, a skill or a script is integrated without sign-off here.
 
 Before signing off a fix, test it against `rules/cognition.md` §6: does it repair the cause or the symptom, and if a rule already existed, does the fix change where that rule is read rather than only how firmly it is worded? Before a confirmed plugin fix is released, `self_check.py` must pass. Any confirmed change to the plugin is logged the same session in its changelog, dated, at most two sentences. A new feature or substantial improvement also gets a docs pass; a bug fix does not.
 
@@ -103,9 +104,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/dismiss_pairs.py" <vault> --note "<why>" 
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_queue.py" <vault> resolve|hold <id> --note "<the answer>"
 ```
 
-**6. Queue a rebuild** for anything the cycle marked stale but could not rebuild alone.
+**6. Queue a rebuild** for anything the cycle marked stale but could not rebuild alone (`verify_queue.py add`).
 
-**7. Close with one command**: it regenerates, checks conformance, archives, writes the `verify_run` marker, commits and pushes to `main`. On a defect it stops: fix it, or carry it with the person's reason. A body-edited note is never staged; a sweep that wrote nothing gets no marker or commit.
+**7. Close with one command**: it regenerates, checks, archives, marks the run, then commits and pushes the wiki, memory and skills-root changes, `assisted_by:` inbox captures and frontmatter-only source edits. A body-edited note is left for the person. On a defect it stops: fix it, or carry it with the person's reason. An empty sweep gets no marker or commit.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/verify_close.py" <vault> --summary "<one line>" --trailer "<attribution line>" [--accept-defect '<defect> -- <reason>']

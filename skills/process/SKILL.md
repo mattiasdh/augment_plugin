@@ -82,7 +82,7 @@ Runs on `#stale` notes and on hubs past their threshold.
 
 Gather the union of all sources cited anywhere in the note and **rebuild the body from that union**. Preserve the title unless the concept genuinely moved, since a changed title breaks inbound links. Preserve any decisions block verbatim, because it is harvested rather than compiled, and any back-link into the sources view the same way.
 
-Re-derive link contexts, dropping any whose source no longer supports them. Reset the note's compiled-from set and stamp it, and **re-stamp any source whose file hash changed** to its current hash and date, the same `note_record.py` writes made on first processing, so an edited source is not flagged as drift on the next detect pass and its notes are not re-staled needlessly.
+Re-derive link contexts, dropping any whose source no longer supports them. Reset the note's compiled-from set and stamp it, and **re-stamp any source whose file hash changed** to its current hash and date, `note_record.py <vault> source --id <path> --hash <hash> --processed <date>`, which keeps its `produced`, so an edited source is not flagged as drift on the next detect pass and its notes are not re-staled needlessly.
 
 Run pre-flight again and set `#current` only if it passes. **If the rebuilt body cannot hold the material coherently, do not force it**: report a split candidate and leave the note `#stale`.
 
@@ -98,7 +98,7 @@ Merge into the entity's decisions block, appending lines not already present, ke
 
 **Extract nothing else.** No concept, no method, no claim. If a log genuinely contains an atomic concept, that is an extend decision on a `#to-process` source and the log's scope must say so.
 
-Record the log with `note_record.py`, `--produced` the entity when a decision was harvested; `sync_source_state.py` then writes its `#processed #linked`. A log yielding no decision is recorded with nothing produced, and surfaces as producing nothing.
+When a decision was harvested, record the log with `note_record.py`, `--produced` the entity; `sync_source_state.py` then writes its `#processed #linked`. A log yielding no decision is not recorded and stays untagged.
 
 ## Restyle
 
