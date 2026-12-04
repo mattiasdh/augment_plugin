@@ -61,7 +61,11 @@ item becomes a prepared queue item of type `PR` (never a gate), through `sweep_q
   - needs attention: `moved` is approve with `on-approve` `promote_record.py . move --item OLD
     --aa-path A --to NEW`; `item-missing` and `decision-changed` need a conversation, so the item
     has no `on-approve` (not tickable: answered in a sweep, the work done, then `resolve`) and
-    recommendation hold; their `on-reject` is `none`.
+    recommendation hold. Their `on-reject` is `promote_record.py . hold ... --hash <situation>`,
+    8 hex of the kind, its detail and, for `decision-changed`, the entity's decision keys
+    (`situation_hash`): a rejected situation is not offered again (the text output marks it
+    `(held)`) until it changes. A `proposed` pair is not queued for attention (no hold while its MR
+    is open); it is offered once the MR merges.
   - `signals` `age=<days since the pair's last line> blocks=no settles=1`.
   - Linked pairs are never queued. At most `CAP_PER_WEEK` (3) new `PR-` items per ISO week in
     total, counted from the live queue and its archive by the date in the id, drift first, then
@@ -81,7 +85,7 @@ request as a dict with a `state` (or the state string) and raises on any failure
 is `gitlab_api`.
 """
 import _cli
-import argparse, datetime, difflib, json, os, re, shutil, subprocess, sys, urllib.request
+import argparse, datetime, difflib, hashlib, json, os, re, shutil, subprocess, sys, urllib.request
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
@@ -189,6 +193,17 @@ def condition(vault, e, state=None, history=None, held=None):
     return None, now
 
 
+def situation_hash(vault, e, kind, detail):
+    """8 hex naming one needs-attention situation, so a `hold` of it (the item's `on-reject`) keeps
+    it from being offered again until it changes: the kind and its detail (the new path, the places
+    that fit), and for `decision-changed` the entity's decision keys now."""
+    parts = [kind, str(detail)]
+    if kind == "decision-changed":
+        path = os.path.join(str(vault), e["item"])
+        parts += sorted(d["key"] for d in promote_hash.decision_lines(path))
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:8]
+
+
 def _merged_on_main(clone, e):
     blob, text = promote_plan._aa_file(clone, e["aa_path"])
     return blob is not None and (e["item"], e.get("item_hash")) in origin_items(text)
@@ -285,12 +300,15 @@ def status(vault, aa_clone=None, api=None, fetch=False, dry_run=False):
             drift.append(d)
         elif kind:
             a = _entry(e)
+            a["state"] = st
             a["status"] = kind
             if kind == "moved":
                 a["to"] = detail
                 a["reason"] = f"the item now lives at {detail}; record the move with promote_record.py move"
             else:
                 a["reason"] = detail
+            a["situation"] = situation_hash(vault, e, kind, detail)
+            a["held"] = a["situation"] in held.get(e["id"], set())
             attention.append(a)
     return {"merged": merged, "closed": closed, "still_open": still_open, "drift": drift,
             "needs_attention": attention, "unreachable": "; ".join(problems) or None}
@@ -399,29 +417,35 @@ def _drift_item(vault, e):
 
 def _attention_item(vault, e):
     base = dict(text=f"attention: {_label(e)}: {e['reason']}")
+    hold = _cmd("promote_record", "hold", *_pair_args(e), "--hash", e["situation"])
     if e["status"] == "moved":
         return dict(base, ask="Record the move, or leave it.", recommendation="approve",
                     reason="the item was moved, exactly one new place fits",
                     on_approve=[_cmd("promote_record", "move", *_pair_args(e), "--to", e["to"])],
-                    on_reject=["none"])
-    return dict(base, ask="Answer in a sweep: say what became of the item, then resolve.",
+                    on_reject=[hold])
+    return dict(base, ask="Answer in a sweep: say what became of the item, then resolve; reject leaves it.",
                 recommendation="hold", reason=f"{e['status']}: this needs a conversation, not a tick",
-                on_reject=["none"])
+                on_reject=[hold])
 
 
 def queue_items(vault, result, day=None, dry_run=False):
     """Queue the drift and attention pairs of a `status` result within the weekly cap.
 
-    Returns {"added": [(id, label)], "deferred": n, "already": n}; with `dry_run` nothing is
-    written and the ids are None."""
+    Returns {"added": [(id, label)], "deferred": n, "already": n, "held": n}; with `dry_run`
+    nothing is written and the ids are None. An attention pair held at its situation, or still
+    `proposed` (a hold cannot be written while its MR is open; offered once the MR settles), is not
+    queued and counts as held."""
     vault = str(vault)
     day = day or datetime.date.today()
     room = week_room(vault, day)
     have = _queued_labels(vault)
-    added, deferred, already = [], 0, 0
+    added, deferred, already, held = [], 0, 0, 0
     todo = [("drift", d) for d in result["drift"]] + [("attention", a) for a in result["needs_attention"]]
     for kind, e in todo:
         if e.get("state") == "linked":
+            continue
+        if kind == "attention" and (e.get("held") or e.get("state") == "proposed"):
+            held += 1
             continue
         label = _label(e)
         if _qtext(label) in have:
@@ -437,7 +461,7 @@ def queue_items(vault, result, day=None, dry_run=False):
             iid = sq.add_item(vault, "PR", spec.pop("text"), spec.pop("ask"), day, signals=sig, **spec)
         added.append((iid, label))
         room -= 1
-    return {"added": added, "deferred": deferred, "already": already}
+    return {"added": added, "deferred": deferred, "already": already, "held": held}
 
 
 class CandidateRefused(Exception):
@@ -542,7 +566,7 @@ def main(argv=None):
     for d in r["drift"]:
         print(f"drift\t{_label(d)}\t{d['item_hash'] or '(never promoted)'} -> {d['item_hash_now']}")
     for a in r["needs_attention"]:
-        print(f"attention\t{_label(a)}\t{a['status']}: {a['reason']}")
+        print(f"attention\t{_label(a)}\t{a['status']}: {a['reason']}" + (" (held)" if a.get("held") else ""))
     if q:
         for iid, label in q["added"]:
             print(f"queued\t{iid or '(dry run)'}\t{label}")

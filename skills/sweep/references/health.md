@@ -21,7 +21,7 @@ Only when `promote.aa_clone` is set in `config.yaml`. Read it from `promote_stat
 - pairs `proposed` for more than 14 days (the merge request waits for mdh or for a review), and pairs `queued` for more than 14 days (ticked, never taken up by a `/augment:promote` session): say how long, and offer to run one;
 - drift held: pairs `held` whose item has changed since the version that was held, which the night offers again as a `PR-` item (a held pair with no change is not reported);
 - pairs whose aa card is `superseded` (or contested) in aa: the augment item may now disagree with aa's current card, which promotion never reactivates; offer a `discuss` pass;
-- `PR-` items answered in this sweep: a promotion item with no `on-approve` (an item missing, or a decision line that no longer matches) is answered here, the pair repaired or recorded (`promote_record.py move`, `closed`), then the item is resolved.
+- `PR-` items answered in this sweep: a promotion item with no `on-approve` (an item missing, or a decision line that no longer matches) is answered here, the pair repaired or recorded (`promote_record.py move`, `closed`), then the item is resolved; rejecting it holds that situation (`promote_record.py hold`), so it is not offered again until it changes.
 
 Nothing here gates the sweep: a pending promotion blocks nothing.
 

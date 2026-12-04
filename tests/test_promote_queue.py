@@ -339,3 +339,44 @@ def test_sweep_health_reports_promotion_pairs():
     health = read("skills/sweep/references/health.md")
     for word in ("more than 14 days", "`proposed`", "`queued`", "held", "superseded"):
         assert word in health, word
+
+
+def test_rejected_attention_is_held_and_not_offered_again_until_it_changes(vault):
+    make_card(vault, 1)
+    merged_pair(vault, 1)
+    (vault / card_path(1)).unlink()
+    commit(vault, "rm")
+    queue_now(vault)
+    [it] = pr_items(vault)
+    assert "promote_record.py\" . hold --item" in "\n".join(it.render())
+    sq.answer_item(str(vault), it.first.split()[1], "reject", "sweep", day=DATE)
+    e = ledger.promotion_state(str(vault))[pr.pair_id(aa_path(1), card_path(1))]
+    assert e["state"] == "held" and e["item_hash"]                # the promoted version kept
+    nxt = ps.datetime.date(2026, 12, 9)                            # next week: the cap is not eaten
+    r = queue_now(vault, nxt)
+    assert r["added"] == [] and r["held"] == 1
+    assert ps.week_room(str(vault), nxt) == 3
+    assert "(held)" in cli(vault, "--date", "2026-12-09").stdout
+    # the situation changes: two places now fit, so it is offered again
+    for t in ("procedure", "reference"):
+        (vault / f"augment_memory/card/{t}").mkdir(parents=True, exist_ok=True)
+        (vault / f"augment_memory/card/{t}/card-1.md").write_text(MEM_TEXT, encoding="utf-8")
+    commit(vault, "two copies")
+    assert len(queue_now(vault, nxt)["added"]) == 1
+
+
+def test_rejected_move_is_held_and_attention_waits_while_proposed(vault):
+    make_card(vault, 1)
+    merged_pair(vault, 1)
+    (vault / "augment_memory/card/procedure").mkdir(parents=True)
+    (vault / card_path(1)).rename(vault / "augment_memory/card/procedure/card-1.md")
+    make_card(vault, 2)
+    pr.record(str(vault), "propose", card_path(2), aa_path(2), item_hash=ph.item_hash(str(vault / card_path(2)), "memory"),
+              aa_blob="b" * 40, mr="https://example.invalid/mr/2", date="2026-11-23")
+    (vault / card_path(2)).unlink()
+    commit(vault, "move one, remove the proposed one")
+    r = queue_now(vault)
+    assert len(r["added"]) == 1 and r["held"] == 1                 # the proposed pair waits for its MR
+    [it] = pr_items(vault)
+    sq.answer_item(str(vault), it.first.split()[1], "reject", "sweep", day=DATE)
+    assert queue_now(vault, ps.datetime.date(2026, 12, 9))["added"] == []
