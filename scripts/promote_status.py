@@ -95,7 +95,7 @@ def _held_hashes(vault):
     held = {}
     for _, e in ledger._jsonl(os.path.join(vault, ledger.HISTORY)):
         if isinstance(e, dict) and e.get("kind") == "promotion" and e.get("state") == "held":
-            held.setdefault(e.get("id"), set()).add(e.get("item_hash"))
+            held.setdefault(e.get("id"), set()).add(e.get("held_hash") or e.get("item_hash"))
     return held
 
 

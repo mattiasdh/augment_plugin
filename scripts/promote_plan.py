@@ -184,7 +184,7 @@ def _pair_status(rec, hash_now, clone):
         old = rec.get("aa_blob")
         if aa_state in AA_STOP_STATES:
             return "aa-superseded", aa_state, (_aa_diff(clone, old, rec["aa_path"]) if old else None)
-        if old and blob != old and st != "closed":
+        if old and blob != old and blob != rec.get("pending_blob") and st != "closed":
             return "aa-changed", aa_state, _aa_diff(clone, old, rec["aa_path"])
     if rec.get("item_hash") and rec["item_hash"] == hash_now:
         return "unchanged", None, None

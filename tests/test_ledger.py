@@ -289,7 +289,8 @@ def test_promotion_line_valid_and_appendable(tmp_vault):
 
 def test_promotion_every_state_accepted_unknown_refused():
     for st in ("queued", "proposed", "merged", "closed", "held", "declined", "linked"):
-        assert ledger.validate(dict(PROMO, state=st)) == [], st
+        extra = {"held_hash": "0a1b2c3d"} if st == "held" else {}
+        assert ledger.validate(dict(PROMO, state=st, **extra)) == [], st
     assert ledger.validate(dict(PROMO, state="moved", to="augment_wiki/concept/new.md")) == []
     assert any("state" in p for p in ledger.validate(dict(PROMO, state="open")))
 

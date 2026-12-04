@@ -145,7 +145,7 @@
       }
     },
     "promotion": {
-      "description": "A promotion record: one (augment item, aa file) pair and where it stands in the promotion to aa. The id is `promotion:<aa path>#<item key>`; `aa_path` must equal the path in the id. `item` is the augment item's vault path, `item_hash` the 8-hex promotion hash of the promoted version, empty only for `linked` (a pair recorded without a promoted version). A `moved` line carries `to`, the item's new path. `check` holds the counts of the pre-push check, `key` the decision key. Never projected into index.jsonl; `ledger.promotion_state` replays them.",
+      "description": "A promotion record: one (augment item, aa file) pair and where it stands in the promotion to aa. The id is `promotion:<aa path>#<item key>`; `aa_path` must equal the path in the id. `item` is the augment item's vault path, `item_hash` the 8-hex promotion hash of the promoted version, empty for `linked` (a pair recorded without a promoted version) and for a `held` pair never promoted. A `moved` line carries `to`, the item's new path. `held_hash` is the version mdh held (a `held` line; `item_hash` stays the last promoted version, empty when none). `pending_blob` and `pending_mr_iid` are the blob promotion's own open MR pushed for this aa file, until the merge sets `aa_blob`. `check` holds the counts of the pre-push check, `key` the decision key (`<date>|<source>|<hash8>`). Never projected into index.jsonl; `ledger.promotion_state` replays them.",
       "open": false,
       "required": {
         "id": "text",
@@ -165,7 +165,10 @@
         "check": "object",
         "to": "string",
         "key": "string",
-        "note": "string"
+        "note": "string",
+        "held_hash": "string",
+        "pending_blob": "string",
+        "pending_mr_iid": "count"
       },
       "enums": {
         "kind": ["promotion"],
@@ -173,13 +176,16 @@
       },
       "patterns": {
         "id": "^promotion:(?P<aa>aa_memory/.+\\.md)#.+$",
-        "item_hash": "^[0-9a-f]{8}$"
+        "item_hash": "^[0-9a-f]{8}$",
+        "held_hash": "^[0-9a-f]{8}$",
+        "key": "^\\d{4}-\\d{2}-\\d{2}\\|[^|]*\\|[0-9a-f]{8}$"
       },
       "from_id": {
         "aa_path": "{aa}"
       },
       "when": [
         {"if": {"state": ["linked"]}, "patterns": {"item_hash": "^(?:[0-9a-f]{8})?$"}},
+        {"if": {"state": ["held"]}, "patterns": {"item_hash": "^(?:[0-9a-f]{8})?$"}, "required": ["held_hash"]},
         {"if": {"state": ["moved"]}, "patterns": {"item_hash": "^(?:[0-9a-f]{8})?$"}, "required": ["to"]}
       ]
     },

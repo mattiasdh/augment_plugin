@@ -1,0 +1,25 @@
+{
+  "id": "promotion:aa_memory/conventions/office-numbers.md#office-numbers",
+  "kind": "promotion",
+  "item": "augment_wiki/concept/office-numbers.md",
+  "aa_path": "aa_memory/conventions/office-numbers.md",
+  "item_hash": "0a1b2c3d",
+  "state": "proposed",
+  "date": "2026-12-03",
+  "vault_commit": "abc1234",
+  "aa_blob": "def5678",
+  "mr": "https://git.example/aa/-/merge_requests/7",
+  "mr_iid": 7,
+  "lang": "en",
+  "check": {
+    "errors": 0,
+    "warnings": 2
+  },
+  "key": "office-numbers",
+  "note": "synthetic",
+  "pending_blob": "abc9999",
+  "pending_mr_iid": 8,
+  "_expect": [
+    "key"
+  ]
+}

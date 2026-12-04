@@ -17,11 +17,11 @@ item (and key) and aa path always give the same id.
 **Transitions** (anything else exits 3 and writes nothing):
 
     none     -> queued, proposed, linked, declined, held
-    queued   -> proposed, held, declined
+    queued   -> proposed, held, declined, closed
     proposed -> merged, closed, proposed (an update MR)
-    merged   -> queued, proposed, held
-    held     -> queued, proposed, held
-    linked   -> proposed, queued, held, declined
+    merged   -> queued, proposed, held, closed
+    held     -> queued, proposed, held, closed
+    linked   -> proposed, queued, held, declined, closed
     closed   -> queued, proposed
     declined -> queued (a sweep reopening)
     moved    -> nothing (the id is retired; use the new id)
@@ -29,27 +29,43 @@ item (and key) and aa path always give the same id.
 `move` is allowed from any state of an existing pair: it writes `moved` (with `to`, the
 new item path) on the old id and the carried state on a new id built from the new item
 path. Fields not given are carried from the pair's last line (hash, commit, blob, MR,
-language, check, key); `hold --hash H` stores the held version so the same version is
-not offered again. A `linked` pair has no hash. `refresh-blob` writes one line per live
-pair on an aa path, state unchanged, `aa_blob` updated: promotion's own edit of an aa
-file is not "aa changed" (a decision promotion touching PROJECT.md refreshes the
-identity pair).
+language, check, key, held and pending fields). A `linked` pair has no hash.
+
+**Hold.** `hold --hash H` stores the held version in `held_hash`, so the same version is not
+offered again; `item_hash` stays the last promoted version (empty when none), so a later
+change is offered as drift again. `propose` drops `held_hash`.
+
+**Closed.** A pair that was merged before keeps its merged version: `closed` restores
+`item_hash` and `aa_blob` from the pair's last `merged` line, so the closed update MR does
+not hide later aa changes. A pair never merged keeps the fields of its last line.
+
+**Pending blob.** `refresh-blob` writes `pending_blob` (and `pending_mr_iid`, the MR that
+pushed it) on every live pair of an aa path, state unchanged: promotion's own edit of an aa
+file in an open MR is not "aa changed" (a decision promotion touching PROJECT.md marks the
+identity pair). `aa_blob` stays the blob on `main`; `promote_status.py` sets it from
+`origin/main` when the MR merges and clears the pending fields (`settle_blob`).
+
+**Paths.** `item` and `aa_path` (and `--to`) are vault- and aa-relative: a leading `./` is
+dropped, an absolute path or one holding whitespace is refused (aa's `origin` line reads
+each path as `\\S+`).
 
     python3 promote_record.py <vault> queue|hold|decline|propose|merged|closed|link --item P
             --aa-path A [--key K] [--hash H] [--commit C] [--blob B] [--mr URL] [--mr-iid N]
             [--lang L] [--check JSON] [--note T] [--date D]
     python3 promote_record.py <vault> move --item OLD --aa-path A --to NEWPATH [--key K] [...]
-    python3 promote_record.py <vault> refresh-blob --aa-path A --blob B
+    python3 promote_record.py <vault> refresh-blob --aa-path A --blob B [--mr-iid N]
+    python3 promote_record.py <vault> list [--state S]...
 
 Exit 0 written (each line printed as JSON), 2 refused by validation or a usage error
 (nothing written), 3 illegal transition, or nothing to move or refresh (nothing written).
 
 Importable: `record(vault, command, item, aa_path, key=None, to=None, **fields) -> [lines]`,
-`refresh_blob(vault, aa_path, blob, date=None) -> [lines]`, `pair_id(aa_path, item, key=None)`,
+`refresh_blob(vault, aa_path, blob, mr_iid=None, date=None) -> [lines]`,
+`settle_blob(vault, aa_path, blob, date=None, mr_iid=None) -> [lines]`, `pair_id(aa_path, item, key=None)`,
 `TRANSITIONS`; both raise `PromotionError` with `.code` 2 or 3.
 """
 import _cli
-import argparse, json, os, sys, time
+import argparse, json, os, re, sys, time
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
@@ -59,17 +75,20 @@ COMMAND_STATE = {"queue": "queued", "hold": "held", "decline": "declined", "prop
 
 TRANSITIONS = {
     None: {"queued", "proposed", "linked", "declined", "held"},
-    "queued": {"proposed", "held", "declined"},
+    "queued": {"proposed", "held", "declined", "closed"},
     "proposed": {"merged", "closed", "proposed"},
     "merged": {"queued", "proposed", "held", "closed"},
-    "held": {"queued", "proposed", "held"},
+    "held": {"queued", "proposed", "held", "closed"},
     "linked": {"proposed", "queued", "held", "declined", "closed"},
     "closed": {"queued", "proposed"},
     "declined": {"queued"},
     "moved": set(),
 }
 
-FIELDS = ("item_hash", "vault_commit", "aa_blob", "mr", "mr_iid", "lang", "check", "key")
+FIELDS = ("item_hash", "vault_commit", "aa_blob", "mr", "mr_iid", "lang", "check", "key",
+          "held_hash", "pending_blob", "pending_mr_iid")
+PENDING = ("pending_blob", "pending_mr_iid")
+_SPACE = re.compile(r"\s")
 
 
 class PromotionError(Exception):
@@ -81,6 +100,20 @@ class PromotionError(Exception):
 
 def pair_id(aa_path, item, key=None):
     return f"promotion:{aa_path}#{key or item}"
+
+
+def norm_path(path, what="--item"):
+    """`path` without a leading `./`; refuses (code 2) an absolute path or whitespace."""
+    if path is None:
+        return None
+    if _SPACE.search(path):
+        raise PromotionError(2, f"{what} {path!r} holds whitespace; aa's origin line reads a path as \\S+")
+    p = path.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    if p.startswith("/") or re.match(r"^[A-Za-z]:/", p):
+        raise PromotionError(2, f"{what} {path!r} is absolute; give it relative to the vault or the aa clone")
+    return p
 
 
 def _today(date):
@@ -95,18 +128,21 @@ def _append(vault, lines):
     return lines
 
 
-def _line(prev, id, item, aa_path, state, date, given, note=None, to=None):
-    """A new line: the previous one's fields carried, then what was given, then this write's own."""
+def _line(prev, id, item, aa_path, state, date, given, note=None, to=None, drop=()):
+    """A new line: the previous one's fields carried (but `drop`), then what was given, then
+    this write's own."""
     e = {"id": id, "kind": "promotion", "item": item, "aa_path": aa_path,
          "item_hash": "", "state": state, "date": date}
     for k in FIELDS:
-        if prev and k in prev:
+        if prev and k in prev and k not in drop:
             e[k] = prev[k]
     for k, v in given.items():
         if v is not None:
             e[k] = v
     if state == "linked" and "item_hash" not in given:
         e["item_hash"] = ""
+    if state == "held" and not e.get("held_hash") and e.get("item_hash"):
+        e["held_hash"] = e["item_hash"]          # a line written before held_hash existed
     if note:
         e["note"] = note
     if to:
@@ -114,13 +150,35 @@ def _line(prev, id, item, aa_path, state, date, given, note=None, to=None):
     return e
 
 
-def record(vault, command, item, aa_path, key=None, to=None, date=None, note=None, **fields):
+def _last_merged(vault, id):
+    """The pair's last `merged` line, or None."""
+    last = None
+    for _, e in ledger._jsonl(os.path.join(vault, ledger.HISTORY)):
+        if isinstance(e, dict) and e.get("kind") == "promotion" and e.get("id") == id \
+                and e.get("state") == "merged":
+            last = e
+    return last
+
+
+def record(vault, command, item, aa_path, key=None, to=None, date=None, note=None,
+           clear_pending=False, **fields):
     """Append the line(s) for one command; returns them. `fields` are the optional line fields
-    (item_hash, vault_commit, aa_blob, mr, mr_iid, lang, check)."""
+    (item_hash, vault_commit, aa_blob, mr, mr_iid, lang, check). `clear_pending` drops the
+    pending fields (a merge that set `aa_blob` from main)."""
     date = _today(date)
-    given = {k: fields.get(k) for k in FIELDS if k != "key"}
+    item = norm_path(item)
+    aa_path = norm_path(aa_path, "--aa-path")
+    to = norm_path(to, "--to")
+    given = {k: fields.get(k) for k in FIELDS if k not in ("key",) + PENDING}
     if key:
         given["key"] = key
+    drop = PENDING if clear_pending else ()
+    if command == "hold":
+        given["held_hash"] = given.pop("item_hash", None)
+        if not given["held_hash"]:
+            raise PromotionError(2, "hold needs --hash, the version held")
+    elif command == "propose":
+        drop = tuple(drop) + ("held_hash",)
     prev = ledger.promotion_state(vault).get(pair_id(aa_path, item, key))
     cur = prev["state"] if prev else None
     if command == "move":
@@ -144,18 +202,58 @@ def record(vault, command, item, aa_path, key=None, to=None, date=None, note=Non
     if state not in TRANSITIONS.get(cur, set()):
         raise PromotionError(3, f"illegal transition {cur or 'none'} -> {state} for "
                                 f"{pair_id(aa_path, item, key)}")
-    return _append(vault, [_line(prev, pair_id(aa_path, item, key), item, aa_path, state, date, given, note)])
+    if state == "closed" and prev is not None:
+        merged = _last_merged(vault, prev["id"])
+        if merged:
+            for k in ("item_hash", "aa_blob"):
+                if given.get(k) is None and merged.get(k):
+                    given[k] = merged[k]
+    return _append(vault, [_line(prev, pair_id(aa_path, item, key), item, aa_path, state, date, given,
+                                 note, drop=drop)])
 
 
-def refresh_blob(vault, aa_path, blob, date=None):
-    """One line per live pair on `aa_path`, state unchanged, aa_blob updated."""
+def _live_on(vault, aa_path):
+    return [e for e in ledger.promotion_state(vault).values()
+            if e.get("aa_path") == aa_path and e.get("state") != "moved"]
+
+
+def refresh_blob(vault, aa_path, blob, mr_iid=None, date=None):
+    """One line per live pair on `aa_path`, state unchanged, `pending_blob` (and
+    `pending_mr_iid`) set: the blob promotion's own open MR pushed."""
     date = _today(date)
-    pairs = [e for e in ledger.promotion_state(vault).values()
-             if e.get("aa_path") == aa_path and e.get("state") != "moved"]
+    aa_path = norm_path(aa_path, "--aa-path")
+    pairs = _live_on(vault, aa_path)
     if not pairs:
         raise PromotionError(3, f"no promotion pair on {aa_path}")
-    lines = [_line(e, e["id"], e["item"], aa_path, e["state"], date, {"aa_blob": blob}) for e in pairs]
+    given = {"pending_blob": blob}
+    if mr_iid is not None:
+        given["pending_mr_iid"] = mr_iid
+    drop = () if mr_iid is not None else ("pending_mr_iid",)
+    lines = [_line(e, e["id"], e["item"], aa_path, e["state"], date, given, drop=drop) for e in pairs]
     return _append(vault, lines)
+
+
+def settle_blob(vault, aa_path, blob, date=None, mr_iid=None, skip=()):
+    """After a merge: one line per live pair on `aa_path` (ids in `skip` excepted), state
+    unchanged, `aa_blob` set to `blob` (the file on main) and the pending fields dropped. With
+    `blob` None (the merge was of an MR that did not change this file, or main is unreadable)
+    only pairs whose `pending_mr_iid` is `mr_iid` are written, their pending fields dropped.
+    Pairs with nothing to change are not written."""
+    date = _today(date)
+    lines = []
+    for e in _live_on(vault, aa_path):
+        if e["id"] in skip:
+            continue
+        if blob is None:
+            if mr_iid is None or e.get("pending_mr_iid") != mr_iid:
+                continue
+            given = {}
+        else:
+            if e.get("aa_blob") == blob and not any(k in e for k in PENDING):
+                continue
+            given = {"aa_blob": blob}
+        lines.append(_line(e, e["id"], e["item"], aa_path, e["state"], date, given, drop=PENDING))
+    return _append(vault, lines) if lines else []
 
 
 def build_parser():
@@ -183,6 +281,7 @@ def build_parser():
     r = sub.add_parser("refresh-blob")
     r.add_argument("--aa-path", required=True, dest="aa_path")
     r.add_argument("--blob", required=True)
+    r.add_argument("--mr-iid", type=int, dest="mr_iid")
     r.add_argument("--date")
     return ap
 
@@ -200,7 +299,7 @@ def main(argv=None):
                     print(json.dumps(e, ensure_ascii=False))
             return 0
         if args.command == "refresh-blob":
-            lines = refresh_blob(args.vault, args.aa_path, args.blob, args.date)
+            lines = refresh_blob(args.vault, args.aa_path, args.blob, args.mr_iid, args.date)
         else:
             fields = {k: getattr(args, k) for k in ("item_hash", "vault_commit", "aa_blob", "mr", "mr_iid", "lang")}
             if args.check is not None:
