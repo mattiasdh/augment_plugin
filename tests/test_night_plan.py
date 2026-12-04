@@ -319,6 +319,13 @@ def test_rank_runs_when_an_item_was_added_since(tmp_repo_vault):
     assert plan(tmp_repo_vault)["phases"]["rank"] == {"run": True, "why": "1 added since ranking-20261202"}
 
 
+def test_rank_runs_for_an_item_added_the_day_the_ranking_is_dated(tmp_repo_vault):
+    old = add_item(tmp_repo_vault, "2026-12-01", prepared=True)
+    ranking(tmp_repo_vault, "2026-12-02", [{"id": old, "rev": 1, "line": "x", "tickable": True}])
+    add_item(tmp_repo_vault, "2026-12-02", text="c-note with d-note")
+    assert plan(tmp_repo_vault)["phases"]["rank"] == {"run": True, "why": "1 added since ranking-20261202"}
+
+
 def test_rank_runs_when_a_ranked_item_changed_revision(tmp_repo_vault):
     item = add_item(tmp_repo_vault, "2026-12-01", prepared=True)
     ranking(tmp_repo_vault, "2026-12-02", [{"id": item, "rev": 1, "line": "x", "tickable": True}])

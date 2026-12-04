@@ -383,7 +383,7 @@ def id_date(item_id):
 
 
 def queue_changes(items, since, top):
-    """(added, updated, changed ranked) item ids since the ranking dated `since`."""
+    """(added, updated, changed ranked) item ids since the ranking dated `since`; an item born on that date counts as added (the ranking was written before it)."""
     added, updated = [], []
     state = {}
     for it in items:
@@ -392,7 +392,7 @@ def queue_changes(items, since, top):
         if it.state != "open":
             continue
         born = id_date(item_id)
-        if born and born > since:
+        if born and born >= since:
             added.append(item_id)
         elif any(datetime.date.fromisoformat(s) > since for s in _STAMP.findall(it.text)):
             updated.append(item_id)
