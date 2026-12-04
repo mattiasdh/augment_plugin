@@ -2,6 +2,51 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-04
+
+### New
+
+**The night checks what it has to do before it does it.** `night_plan.py` reads the vault and decides, phase by phase, which parts of the nightly cycle are needed, and says why in one line each (`3 drift, 1 rename`, `no tick to apply`). A quiet night skips the model phases that have nothing to work on; the cheap script phases, the report and the briefing always run, weekends included. It runs no git and writes nothing. Sources you have already ruled on (`#held`, `#excluded`, or named by an open or held queue item) no longer wake consolidation every night.
+
+**The nightly cycle is a short conductor with the phases in references.** `dream` now holds the order, the checks and the rules, and loads each phase's reference only when that phase runs. Each phase names its model: scripts for fold, record, census, compact, conformance and regenerate; the main model, one item at a time, for consolidating, rebuilding, restyling and minting; Sonnet for harvest, convergence, the memory pass, ranking and the briefing. A phase that fails is reported as a critical error and the report, ranking, briefing and run marker still happen. The run marker now records which phases ran or were skipped, the model per phase and the duration.
+
+**The weekly queue arrives prepared, and the daily briefing ends with "Your three".** Every item the night may not decide alone is queued with a recommendation and the exact commands approving it runs (`rev`, `state`, `on-approve`, `on-reject`). The briefing ends with the three most important open items as tick lines: `[x]` approves, `[-]` rejects, `[>]` holds, and an unticked line stays open. The next night applies each tick once, through the same queue answer a sweep uses (`sweep_queue.py answer ID approve|reject|hold --channel tick|sweep`), so the first answer wins and a second one reports the item already settled. A tick applies only to the revision it showed; an item that changed since, or an unreadable mark (`[ -]`, `[xx]`), is never applied, and a newer unreadable mark stops an older tick on the same item from applying in its place. Items that need a conversation (a split's targets, a supersession's wording) carry no box and end `answer in a sweep`. `ranking-YYYYMMDD.json` records the night's choice. Prepared commands are limited to a short list of plugin scripts, run without a shell, from the vault root.
+
+**The briefing is written every day, and a calendar that does not work says why.** The briefing no longer skips weekends and holidays: it supersedes the earlier line that the nightly run writes one on weekday mornings only. A calendar lookup that fails is diagnosed, not hidden: `not-attached` (the connector is not attached to the nightly routine), `expired` (the Microsoft 365 sign-in has run out; reconnect it in claude.ai Settings, Connectors) or `error:<class>` (for instance `error:wrong-account`). Each prints one plain line at the top of the page with the fix; a fully working calendar prints nothing. The briefing is complete either way.
+
+**`verify` is now `sweep`.** Claude has its own verify command, so the weekly review is `/augment:sweep` and its closing script is `sweep_close.py` (commit prefix `SWEEP YYYY-MM-DD:`, run marker `sweep-run-<date>`). `verify_close.py`, `verify_queue.py` and `gen_verify_queue.py` stay as deprecated wrappers for one release. A sweep now opens with the decisions, answers the prepared list, then runs the checks. A close with `--id` writes its marker for answers given in the sweep even when nothing else changed, and a second close the same day counts only a new answer.
+
+**`#held` is an allowed source status.** `source_write.py <vault> set <path> augment "#held"` marks a source you have ruled on and want left alone for now; the night counts it as ruled and reports `N held, M excluded`. Removing the tag, or setting `#to-process`, releases it. The connector's `source_set` accepts it too.
+
+**Reads go through `vault_query.py`.** `answer`, `discuss`, `write`, `brief` and the other reading steps ask a ranked query (the Python twin of the connector's `vault_search`, same scoring, same order, pinned by a shared test) instead of loading all of `index.jsonl`, about 97k tokens a question on this vault. A real question returns 0.8 to 1.1k tokens. It lists matching sources with the notes and widens a query that finds nothing once before saying the wiki holds nothing.
+
+### Change
+
+**Skills are lean and their descriptions are short.** Branch-only content moved from the always-read skill bodies into each skill's own `references/` (the sweep body is 8.0 KB, the conductor 6.0 KB), the shared rules are cited by section, and every skill description is a short trigger statement that is no longer cut off in the skill list. The routing evals pass 49 of 49 at this release.
+
+**The hooks are light.** The freshness check fetches at most every two minutes, stays silent when the clone is current and says so once when it is ahead or cannot confirm; the writing-rules reminder fires once per session and again after compaction instead of on common words; the session-start memory list is capped.
+
+**`rules/surfaces.md` is restructured by tier.** It is organised Tier 1, Tier 2 and Connector, so a skill reads one column, and it gained the sweep `answer` row (`sweep_queue.py answer ID approve|reject|hold --channel sweep`) and the `vault_query` row. This file is shared with the other plugin that carries it: that plugin should take the same two rows.
+
+**Convergence runs every night on a slice of 7** (it was a fixed 20), read from `convergence.slice` in `augment_wiki/config.yaml`; the night plan lists apply_ticks first so an approved rebuild is tonight's work.
+
+### Bug fix
+
+**A briefing's tick lines no longer fail conformance.** The tick lines are joined by a middle dot, which the typography check on wiki notes refused, so the first briefing with "Your three" would have failed the nightly conformance phase and the sweep close. Tick lines are now left out of that check; a middle dot in the briefing's prose is still flagged.
+
+### Adoption checklist for the vault owner
+
+These are changes in your vault. Make them, or approve them; the plugin does not.
+
+1. Set `plugin_version: v2026-12-04` in `augment_wiki/config.yaml`.
+2. Set `briefing.days` to all seven days (it lists mon to fri now); the night otherwise skips weekend briefings.
+3. Set `convergence.slice: 7`.
+4. Add `augment_wiki/*.lock` to the vault `.gitignore` (`.ledger.lock` and `.queue.lock` are written while a command runs).
+5. Update the vault `CLAUDE.md`: say sweep where it says verify (the working agreements name `/augment:wiki` routing to `verify`).
+6. Update the nightly routine's prompt to the conducted cycle, with your go-ahead (it is not changed for you), and attach the Microsoft 365 connector to the routine if you want the agenda.
+7. Tag `#held` on the sources you have already ruled on through resolved queue items, once you confirm the list. Candidates from the vault as it stands today (each is counted as unprocessed work by the night plan, so it would wake consolidation until tagged): `Shikō. De Japanse kunst van helder denken - Shigehiko Toyama.md` (Q-1122-1), `Gouy TS vergunningsroute gefaseerde renovatie v2 (tijdlijn en fasering).md` (Q-1120-1), `200 CCN 261123.md` (the 2026-11-27 sweep log), `Fire/AR incendie Structure.md`, `Fire/rapport-corrections-sources.md` and `Fire/FireBIM decision trees/AR-Normes-de-base-arbres-decisionnels.md` (Q-1114-4). The decision-trees copy may need `#excluded`, as Q-1119-2 ruled for its twin. The 2026-11-27 inbox captures (`Archicad plugin decision`, the two team-memory notes) were filed, not ruled; tag them only if you say so.
+8. Deploy the connector: `cd connector && npm ci && npx wrangler deploy`. `#held` and the search output changed.
+
 ## v2026-12-03 Rev. A
 
 ### Change

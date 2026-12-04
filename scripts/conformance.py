@@ -56,6 +56,7 @@ import _cli
 import datetime, glob, json, os, re, shlex, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
+import _ticks
 from _gen_util import split_note, links_in, load_config, scope_of, source_path
 
 ROOT = _cli.vault_arg()
@@ -489,6 +490,12 @@ def main():
         # may carry any mark, and a citation must reproduce it or the link breaks),
         # so they are blanked before the prose is judged. WRITE_FLOW §0.
         body_ = _WIKILINK.sub(" ", strip_code(txt_))
+        # A briefing's tick lines (`_ticks.py`) are joined by a middle dot by design, and the
+        # owner edits them in Obsidian: their separators are not the model's prose.
+        for t_ in _ticks.section_lines(body_):
+            m_ = _ticks._BULLET.match(t_)
+            if m_ and _ticks.parse_item(m_.group(1)):
+                body_ = body_.replace(t_, " ")
         if "\u2014" in body_:
             findings.append(f"em dash (WRITE_FLOW §2): {p_}")
         if "\u00b7" in body_:
