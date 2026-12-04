@@ -43,7 +43,7 @@ recommendation, one `on-approve:` line per command (or the one line `queue for r
 history of answers (`_queue_items.py` gives the syntax). A command has the one form
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py" <args...>`, `<name>` one of
 apply_keywords, apply_aliases, dismiss_pairs, record_rename, note_record, source_write,
-memory_write, sweep_queue; anything else (a shell operator, `$`, a backtick, another
+memory_write (never sweep_queue itself: a nested queue command would wait on its parent's lock); anything else (a shell operator, `$`, a backtick, another
 script) is refused with exit 2. `rev:` carries `actions=<digest>` of the on-approve and
 on-reject lines as written, so a hand edit is caught. `update` changes what answering does
 only while the item is open and unanswered since its latest reopening, and bumps `rev`;
@@ -79,7 +79,10 @@ queue holds it, never from a tick or a briefing. A legacy item with no `on-appro
 approve (answer it in a sweep, do the work, then `resolve`); reject resolves it with the
 answer stamp. `resolve-rebuild` takes a pending-rebuild item to the archive (the rebuild
 phase, when the work is done). `ranked` prints the ranking pool: every open item with its
-revision, recommendation, signals and what approving does.
+revision, recommendation, signals and what approving does, in one stable order: the items of
+the newest `ranking-YYYYMMDD.json` first, in its order (one whose revision changed since is
+not led by it), then the rest by a fixed key: those with signals first, `blocks=yes` first,
+most `settles`, longest `age`, then queue order. `--json` lists them in the same order.
 
 A System observation carries no id, so `resolve --observation TEXT` names it by a substring
 of its text: exactly one open observation must contain it (none, or two or more, is refused
@@ -679,9 +682,49 @@ def live_entries(vault, state=None):
     return [i for i in out if state is None or i.state == state]
 
 
+RANKING = re.compile(r"ranking-(\d{8})\.json$")
+BRIEFINGS_REL = "augment_wiki/view/briefings"
+
+
+def newest_ranking(vault):
+    """The `top` entries (dicts with an id and a rev) of the newest `ranking-YYYYMMDD.json`; [] when there is none or it is unreadable."""
+    d = os.path.join(vault, BRIEFINGS_REL)
+    names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if RANKING.fullmatch(n))
+    if not names:
+        return []
+    try:
+        with open(os.path.join(d, names[-1]), encoding="utf-8") as f:
+            top = json.load(f).get("top")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [t for t in top if isinstance(t, dict)] if isinstance(top, list) else []
+
+
+def _rest_key(pos_item):
+    """The fixed order of the items the newest ranking does not lead: signals first, what blocks other work,
+    what settles most, what has waited longest, then the queue's own order."""
+    pos, item = pos_item
+    sig = qi.signals_dict(item.signals)
+    if sig is None:
+        return (1, 0, 0, 0, pos)
+    return (0, sig["blocks"] != "yes", -sig["settles"], -sig["age"], pos)
+
+
 def ranked_items(vault):
-    """The ranking pool: every open item (unanswered; held and pending-rebuild excluded), as dicts."""
-    return [i.as_dict() for i in live_entries(vault, "open")]
+    """The ranking pool: every open item (unanswered; held and pending-rebuild excluded), as dicts, in one
+    stable order. The newest `ranking-YYYYMMDD.json`'s items come first, in its order, skipping any whose
+    revision changed since (it no longer describes them); the rest follow by a fixed key: those with signals
+    first, `blocks=yes` first, most `settles`, longest `age`, then queue order."""
+    items = live_entries(vault, "open")
+    by_id = {i.parts()[0]: i for i in items}
+    led, seen = [], set()
+    for t in newest_ranking(vault):
+        i = by_id.get(t.get("id"))
+        if i is not None and i.current_rev == t.get("rev") and t["id"] not in seen:
+            led.append(i)
+            seen.add(t["id"])
+    rest = sorted(((n, i) for n, i in enumerate(items) if i.parts()[0] not in seen), key=_rest_key)
+    return [i.as_dict() for i in led + [i for _, i in rest]]
 
 
 def pending_rebuilds(vault):

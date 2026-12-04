@@ -27,7 +27,7 @@ Read `reference/scope-and-index.md` and `reference/views-and-hubs.md`, plus `rul
 
 **0. Open with what Claude learned this week**, five lines at most, before any decision: the memory cards added or updated since the last sweep (git log on `augment_memory/card/`, one line each from its summary), and the skill reference edits applied (the skills' CHANGELOG lines since then). It keeps memory visible without anyone browsing for it, and a wrong lesson caught here costs one line.
 
-**1. Answer the prepared decisions, every open item, in rank order.** The night prepared each one: a recommendation and what approving and rejecting do. List them with `sweep_queue.py <vault> ranked`, the three of the newest `augment_wiki/view/briefings/ranking-YYYYMMDD.json` first and the rest ranked as the night ranks (what blocks other work, what settles most, what has waited longest), then the held ones (`list --held`), whose answer the person may now change. Read `references/batch.md` before presenting them: it is how the batch is put, and how an item with no prepared command is answered. Each answer, one item at a time:
+**1. Answer the prepared decisions, every open item, in rank order.** The night prepared each one: a recommendation and what approving and rejecting do. List them with `sweep_queue.py <vault> ranked`, in the order it prints (the newest `ranking-YYYYMMDD.json`'s three first, then what blocks, what settles most, what has waited longest), then the held ones (`list --held`), whose answer the person may now change. Read `references/batch.md` before presenting them: it is how the batch is put, and how an item with no prepared command is answered. Each answer, one item at a time:
 
 ```
 git pull --rebase

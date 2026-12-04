@@ -496,6 +496,54 @@ LEGACY = f"""{MARK}
 """
 
 
+def ranking_file(vault, day, top):
+    d = vault / "augment_wiki" / "view" / "briefings"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"ranking-{day}.json").write_text(json.dumps({"top": top, "reasons": {}}), encoding="utf-8")
+
+
+def ranked_ids(vault):
+    return [r["id"] for r in ranked(vault)]
+
+
+def test_ranked_prints_the_nights_three_first_then_the_rest_by_a_fixed_key(tmp_vault):
+    a = add(tmp_vault, signals="age=9 blocks=no settles=1")
+    b = add(tmp_vault, signals="age=1 blocks=yes settles=0")
+    c = add(tmp_vault, signals="age=3 blocks=no settles=4")
+    d = add(tmp_vault, signals="age=7 blocks=no settles=4")
+    e = add(tmp_vault, signals="age=2 blocks=yes settles=2")
+    f = add(tmp_vault, signals=None)                                        # no signals: last
+    # no ranking file: the fixed key, blocking first, then what settles most, then what has waited longest
+    fixed = [e, b, d, c, a, f]
+    assert ranked_ids(tmp_vault) == fixed
+    # the latest ranking's items lead, in its order; an older ranking file is ignored
+    ranking_file(tmp_vault, "20261201", [{"id": a, "rev": 1}])
+    ranking_file(tmp_vault, "20261203", [{"id": c, "rev": 1}, {"id": a, "rev": 1}, {"id": f, "rev": 1}])
+    assert ranked_ids(tmp_vault) == [c, a, f, e, b, d]
+    # an item whose revision changed since the ranking, or that is no longer open, is not led by it
+    q(tmp_vault, "update", a, "--reason", "a sharper reason")                 # a is r2 now
+    q(tmp_vault, "answer", f, "hold", "--channel", "sweep")
+    got = ranked_ids(tmp_vault)
+    assert got == [c, e, b, d, a] and f not in got
+    # every open item appears once, and the order is the same on every run
+    assert sorted(got) == sorted(r["id"] for r in ranked(tmp_vault)) and len(set(got)) == len(got)
+    runs = {tuple(ranked_ids(tmp_vault)) for _ in range(3)}
+    assert runs == {tuple(got)}
+    text = [l.split(" r")[0] for l in q(tmp_vault, "ranked").stdout.splitlines()]
+    assert text == got                                                        # the plain listing follows the same order
+
+
+def test_ranked_survives_an_unreadable_ranking_file(tmp_vault):
+    a = add(tmp_vault, signals="age=1 blocks=no settles=0")
+    b = add(tmp_vault, signals="age=1 blocks=yes settles=0")
+    d = tmp_vault / "augment_wiki" / "view" / "briefings"
+    d.mkdir(parents=True)
+    (d / "ranking-20261203.json").write_text("{not json", encoding="utf-8")
+    assert ranked_ids(tmp_vault) == [b, a]
+    (d / "ranking-20261203.json").write_text('{"top": "nope"}', encoding="utf-8")
+    assert ranked_ids(tmp_vault) == [b, a]
+
+
 def test_legacy_items_without_fields_still_list_and_resolve(tmp_vault):
     write_queue(tmp_vault, HEADER + LEGACY)
     assert ids(tmp_vault) == ["Q-1027-3", "Q-1129-1", "CV-2026-12-03-1"]
