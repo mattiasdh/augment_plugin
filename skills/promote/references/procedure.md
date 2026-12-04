@@ -11,7 +11,7 @@ One run may carry several items. By default one run opens one merge request; whe
 
 ## 0. The clone and the queue
 
-1. **The clone.** When `promote.aa_clone` is unset or the folder is missing, clone aa into the session's working area and record the path under `promote.aa_clone`:
+1. **The clone.** When `promote.aa_clone` is unset or the folder is missing, clone aa into the session's working area and use that path as `AA` for this session only. Never write a cloud session's path into `config.yaml`: the vault is shared with the person's computer, whose own clone path must stay there.
 
    ```bash
    git clone https://gitlab.com/architectesassoc/aa.git "$AA"

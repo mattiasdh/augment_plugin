@@ -110,3 +110,19 @@ def tmp_repo_vault(tmp_vault):
     git(tmp_vault, "config", "commit.gpgsign", "false")
     commit(tmp_vault, "initial")
     return tmp_vault
+
+
+@pytest.fixture(autouse=True)
+def _no_gitlab(monkeypatch, request):
+    """No test reaches gitlab.com: promote_status's default fetcher raises as if offline.
+    The tests of the fetcher itself (named `test_default_fetcher_*`) stub what it calls instead."""
+    if request.node.name.startswith("test_default_fetcher"):
+        return
+    try:
+        import promote_status
+    except ImportError:
+        return
+
+    def offline(iid, timeout=20):
+        raise RuntimeError("offline in tests")
+    monkeypatch.setattr(promote_status, "gitlab_api", offline)

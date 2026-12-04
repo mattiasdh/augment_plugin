@@ -20,7 +20,7 @@ Promotion runs in Claude Code with a shell, on the vault (`rules/surfaces.md §T
 
 ## Setup
 
-`config.yaml` holds `promote.aa_clone` (the clone's path) and `promote.projects` (vault project name to aa code, phase and status). On a cloud session without a clone, clone `https://gitlab.com/architectesassoc/aa.git` into the session's working area. Fetch `origin main` before planning and branch from it, as aa's `access.md` freshness section says.
+`config.yaml` holds `promote.aa_clone` (the clone's path) and `promote.projects` (vault project name to aa code, phase and status). On a cloud session without a clone, clone `https://gitlab.com/architectesassoc/aa.git` into the session's working area for this session only; never write that path into `config.yaml`. Fetch `origin main` before planning and branch from it, as aa's `access.md` freshness section says.
 
 **At a project's first promotion**, ask mdh for the aa project code (`P-AAAA-NN_Slug`, `C-` for a candidature, `R-` for research), and for `PROJECT.md`'s `phase` and `status`. Never invent a code; record the answers under `promote.projects` and reuse them.
 
