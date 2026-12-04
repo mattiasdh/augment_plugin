@@ -24,8 +24,9 @@ printed per tick that needed a decision, `<STATUS> <id> r<rev> (briefing <date>)
     SUPERSEDED      an older briefing's tick on an item a more recent briefing ticks differently:
                     the most recent briefing's tick wins; printed while the winner is not yet applied
     SKIPPED         not applied, with the reason (an unknown mark, an item no longer in the queue,
-                    two different marks on one item in one briefing, a mark on a line that ends
-                    "answer in a sweep"; and an older briefing's tick on an item whose newest briefing
+                    two different marks on one item in one briefing, a mark on an item that is
+                    answered in a sweep only (a line with the `· answer in a sweep` segment, or one the ranking
+                    file marks `tickable: false`); and an older briefing's tick on an item whose newest briefing
                     marks it with an unknown mark or two different ones: the newest word is not
                     readable, so no older one is applied in its place)
     FAILED          the answer's commands failed (the item stays as it was; the failure is recorded on it)
@@ -61,6 +62,8 @@ import _ticks
 import sweep_queue as SQ
 from gen_briefing import DATED, dated
 
+BRIEFINGS = DATED
+
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sweep_queue.py")
 LOCK_BUSY = "being answered by another process"
 _FAILED = r"\*\*{date} \(sweep_queue\): \w+ failed\*\* tick r{rev}\."
@@ -71,13 +74,29 @@ def briefing_day(path):
     return datetime.datetime.strptime(re.search(r"briefing-(\d{8})\.md$", path).group(1), "%Y%m%d").date()
 
 
+def not_tickable(root, day):
+    """The ids the ranking file of the briefing's day marks `tickable: false`; empty when it is missing or unreadable."""
+    path = os.path.join(root, _ticks_ranking(day))
+    try:
+        with open(path, encoding="utf-8") as f:
+            top = json.load(f).get("top")
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return {t.get("id") for t in top if isinstance(t, dict) and t.get("tickable") is False} if isinstance(top, list) else set()
+
+
+def _ticks_ranking(day):
+    return f"{BRIEFINGS}/ranking-{day:%Y%m%d}.json"
+
+
 def collect(root, today, days):
     """The ticks of the briefings in the window: (ticks, unknown marks).
 
     A tick is {date, id, rev, verdict}; each (date, id, rev) once. Two different marks on one
     item in one briefing cancel into `unclear`. An unknown mark (`[?]`) is reported, not applied,
-    and so is a mark on a line that ends "answer in a sweep" (`sweep_only`: that item is only
-    answered in a sweep)."""
+    and so is a mark on an item that is only answered in a sweep (`sweep_only`): a line holding the
+    `· answer in a sweep` segment, whatever follows it, or an item the briefing's own ranking file marks
+    `tickable: false`, whatever the line says."""
     ticks, unknown, unclear, sweep_only = {}, [], set(), []
     lo = today - datetime.timedelta(days=days)
     for rel in dated(root):
@@ -86,14 +105,16 @@ def collect(root, today, days):
             continue
         with open(os.path.join(root, rel), encoding="utf-8") as f:
             found = _ticks.parse(f.read())
+        refused = not_tickable(root, day)
         for t in found:
             if t["boxed"] and t["mark"] not in _ticks.MARKS:
                 unknown.append({"date": day, "id": t["id"], "rev": t["rev"], "mark": t["mark"]})
                 continue
             if t["verdict"] is None:
                 continue
-            if t["rest"].endswith(_ticks.SWEEP):
-                sweep_only.append({"date": day, "id": t["id"], "rev": t["rev"], "mark": t["mark"]})
+            if _ticks.is_sweep_only(t["rest"]) or t["id"] in refused:
+                sweep_only.append({"date": day, "id": t["id"], "rev": t["rev"], "mark": t["mark"],
+                                   "why": "ends" if _ticks.is_sweep_only(t["rest"]) else "ranking"})
                 continue
             key = (day, t["id"], t["rev"])
             if key in ticks and ticks[key]["verdict"] != t["verdict"]:
@@ -181,7 +202,8 @@ def apply_all(vault, today, days, dry_run=False):
     for d, item_id, rev in unclear:
         say("SKIPPED", {"id": item_id, "rev": rev, "date": d}, "two different marks on this item in one briefing")
     for u in sweep_only:
-        say("SKIPPED", u, f"[{u['mark']}] on a line that ends \"{_ticks.SWEEP}\": this item is answered in a sweep")
+        say("SKIPPED", u, f"[{u['mark']}] on a line marked \"{_ticks.SWEEP}\": this item is answered in a sweep" if u["why"] == "ends"
+            else f"[{u['mark']}] on an item the ranking marks not tickable: answer it in a sweep")
     unreadable = {}                                  # item -> its newest briefing with a mark nobody can read
     for u in unknown:
         unreadable[u["id"]] = max(u["date"], unreadable.get(u["id"], u["date"]))

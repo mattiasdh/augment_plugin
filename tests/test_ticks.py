@@ -253,6 +253,39 @@ def test_a_boxed_sweep_only_line_is_skipped(tmp_vault):
     assert statuses(apply(tmp_vault)) == ["SKIPPED"]
 
 
+def ranking_for(vault, day, top):
+    d = vault / "augment_wiki" / "view" / "briefings"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"ranking-{day.replace('-', '')}.json").write_text(json.dumps({"top": top, "reasons": {}}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("tail", [" · answer in a sweep — fine, go", " · answer in a sweep.", " · answer in a sweep (ticked by mistake)"])
+def test_a_sweep_only_line_with_trailing_text_is_still_skipped(tmp_vault, tail):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [f"- [x] {item} r1 · needs a conversation · recommend hold: x{tail}"])
+    r = apply(tmp_vault)
+    assert statuses(r) == ["SKIPPED"] and "answer in a sweep" in r.stdout and calls(tmp_vault) == []
+
+
+def test_a_note_that_mentions_a_sweep_is_not_a_sweep_only_line(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "x", " - fine, I will answer in a sweep")])
+    assert statuses(apply(tmp_vault)) == ["APPLIED"] and calls(tmp_vault) == [["--approved"]]
+
+
+def test_an_item_the_ranking_marks_not_tickable_is_never_applied_from_a_tick(tmp_vault):
+    item, other = add(tmp_vault), add(tmp_vault, text="c with d")
+    briefing(tmp_vault, MON, [tick(item, 1, "x"), tick(other, 1, "x")])                           # the line lost its sweep marker
+    ranking_for(tmp_vault, MON, [{"id": item, "rev": 1, "tickable": False}, {"id": other, "rev": 1, "tickable": True}])
+    r = apply(tmp_vault)
+    assert sorted(statuses(r)) == ["APPLIED", "SKIPPED"] and calls(tmp_vault) == [["--approved"]]
+    assert f"SKIPPED {item}" in r.stdout and "not tickable" in r.stdout and item in queue_text(tmp_vault)
+    # another day's ranking says nothing about this day's tick
+    briefing(tmp_vault, TUE, [tick(item, 1, "x")])
+    ranking_for(tmp_vault, TUE, [{"id": item, "rev": 1, "tickable": True}])
+    assert "APPLIED" in apply(tmp_vault).stdout
+
+
 def test_tick_on_item_settled_in_sweep_reports_settled(tmp_vault):
     item = add(tmp_vault)
     briefing(tmp_vault, MON, [tick(item, 1, "x")])

@@ -52,6 +52,13 @@ def format_line(item_id, rev, line, recommendation=None, reason=None, tickable=T
     return ("- [ ] " if tickable else "- ") + SEP.join(parts)
 
 
+def is_sweep_only(rest):
+    """True when a line's text (what `parse_item` calls `rest`) holds the generator's own segment
+    `· answer in a sweep`, however much the owner wrote after it. Words in a note of the owner's that
+    merely say it ("... I will answer in a sweep") are not that segment."""
+    return re.search(re.escape(SEP + SWEEP) + r"(?!\w)", SEP + rest) is not None
+
+
 def parse_item(text):
     """One list item's text (after its bullet) read as a tick line, or None.
 
