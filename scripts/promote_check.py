@@ -28,7 +28,10 @@ import sys
 # ---- patterns ---------------------------------------------------------------------------
 # Known limits (flags only, so a miss costs more than a false alarm):
 # - a capitalised word that is the first of its sentence counts as a possible name unless it
-#   is on the stop list, so "Standard rate is 12 %" is flagged; a lower-case name is missed;
+#   is on the stop list, so "Standard rate is 12 %" is flagged; a lower-case client or firm
+#   name is missed, except that an amount with a currency next to a role word (client, klant,
+#   bouwheer, maître d'ouvrage, opdrachtgever) flags; headings are read like any line, so a
+#   Title Case heading of two words may flag as a name pair;
 # - person-name pairs need two adjacent capitalised words; "van der Berg", initials-only and
 #   single surnames are found only through the vault's person entities or opinion markers;
 # - an 11-digit register number without separators and a bare IBAN-free account number are
@@ -51,21 +54,31 @@ PLAIN_DATE = re.compile(r"(?<![\d.,/-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[
 ANY_DATE = re.compile(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}(?:er|st|nd|rd|th)?\s+(?:de |of )?" + MONTHS + r"\s+\d{4}|" + MONTHS + r"\s+\d{1,2},?\s+\d{4}")
 BIRTH = re.compile(r"(?i:\bgeboren\b|geboortedatum|\bgeb\.|\bnée?\b|date de naissance|\bborn\b|date of birth|\bdob\b)|°")
 
+# Before a phone: not a word character or a number separator, and a dot only after a letter
+# ("T.0475 12 34 56", "Tel.0475..."), never after a digit (1.0475 is a number).
+_PB = r"(?<![\w,/+-])(?<!\d\.)"
 PHONE = [
-    re.compile(r"(?<![\w.,/+-])(?:\+|00)\d{2}[ .\-/]?\(?0?\)?(?:[ .\-/]?\d){8,9}(?!\d)"),
-    re.compile(r"(?<![\w.,/+-])0\d{1,3}(?:[ /.-]\d{2,3}){2,4}(?!\w)(?![.,]\d)"),
-    re.compile(r"(?<![\w.,/+-])0\d{8,9}(?!\w)(?![.,]\d)"),
+    re.compile(_PB + r"(?:\+|00)\d{2}[ .\-/]?\(?0?\)?(?:[ .\-/]?\d){8,9}(?!\d)"),
+    re.compile(_PB + r"0\d{1,3}(?:[ /.-]\d{2,3}){2,4}(?!\w)(?![.,]\d)"),
+    re.compile(_PB + r"0\d{8,9}(?!\w)(?![.,]\d)"),
 ]
 
 STREET_KW = r"(?i:\b(?:rue|avenue|boulevard|bd|chaussée|allée|chemin|quai|square|impasse|place|steenweg)\b)"
 ADDRESS = [
     re.compile(STREET_KW + r"[ ]+(?:(?:de la|de l'|de l’|d'|d’|du|des|de|op|l'|l’)\s?)*" + CAP + WORD + r"*(?:[ ]+" + CAP + WORD + r"*)*,?[ ]+\d+"),
-    re.compile(r"\b" + CAP + r"[\wà-ÿ'’-]*(?:straat|laan|weg|steenweg|plein|dreef|lei|kaai|singel|baan|vest|gracht)\s+\d+[a-z]?\b"),
-    re.compile(r"\b\d+[a-z]?\s+(?:" + CAP + r"[\w'’-]*\s+){1,3}(?:Street|Road|Avenue|Lane|Square|Place|Boulevard)\b"),
+    re.compile(r"\b" + CAP + r"[\wà-ÿ'’-]*(?:straat|laan|weg|steenweg|plein|markt|dreef|lei|kaai|singel|baan|vest|gracht)\s+\d+[a-z]?\b"),
+    # a lower-case compound street name: kerkstraat 12, marktplein 3
+    re.compile(r"(?<![\w'’-])[a-zà-ÿ][\wà-ÿ'’-]*(?:straat|laan|steenweg|plein|markt|dreef|kaai|singel|gracht)\s+\d+[a-z]?\b"),
+    # capitalised name words, then the street word, then the number: Grote Markt 7, Baker Street 221
+    re.compile(r"\b(?:" + CAP + r"[\wà-ÿ'’-]*\s+){1,3}(?:Markt|Plein|Straat|Laan|Steenweg|Street|Road|Avenue|Lane|Square|Place|Boulevard)\s+\d+[a-zA-Z]?\b"),
+    re.compile(r"\b\d+[a-zA-Z]?\s+(?:" + CAP + r"[\w'’-]*\s+){1,3}(?:Street|Road|Avenue|Lane|Square|Place|Boulevard)\b"),
     re.compile(r"(?:(?<=, )|(?<=B-)|^)(?!(?:19|20[2-9])\d\d)[1-9]\d{3}[ ]+" + CAP + LOW + r"+"),
 ]
 
-AMOUNT = re.compile(r"(?:€|\bEUR\b)\s?\d|\d[\d.,]*\s?(?:[kKM]€|€|\bEUR\b|\beuros?\b|%)|\b[kKM]€")
+AMOUNT = re.compile(r"(?:€|\bEUR\b)\s?\d|\d[\d.,]*\s?(?:[kKM]€|€|\bEUR\b|\beuros?\b|%|(?i:procent|pour cent|percent)\b)|\b[kKM]€")
+# An amount with a currency next to a role word flags even without a capitalised name.
+CURRENCY = re.compile(r"(?:€|\bEUR\b)\s?\d|\d[\d.,]*\s?(?:[kKM]€|€|\bEUR\b|\beuros?\b)|\b[kKM]€")
+ROLE = re.compile(r"(?i)\b(?:client|klant|bouwheer|ma[iî]tre d['’]ouvrage|opdrachtgever)s?\b")
 SENTENCE = re.compile(r"(?<=[.!?;])\s+")
 TOKEN = re.compile(r"(?<![\w'’-])[A-Za-zÀ-ÿŒœ]" + WORD + r"*")
 
@@ -186,7 +199,7 @@ def check_line(text, in_fm=False, person_names=()):
 
     body = re.sub(r"^\s*[A-Za-z_][\w-]*:\s+", "", text) if in_fm else text
     for s in SENTENCE.split(body):
-        if AMOUNT.search(s) and _has_name(s):
+        if AMOUNT.search(s) and (_has_name(s) or (CURRENCY.search(s) and ROLE.search(s))):
             m = AMOUNT.search(s)
             out.append(("amount", s.strip() if len(s.strip()) <= 120 else m.group(0)))
     for m in DISPUTE.finditer(text):
@@ -203,14 +216,15 @@ def check_line(text, in_fm=False, person_names=()):
         for m in re.finditer(r"(?<![\w])" + re.escape(name) + r"(?![\w])", text):
             known.append(m.span())
             add("person-name", m)
-    if not text.lstrip().startswith("#"):
-        for m in PAIR.finditer(body):
-            if m.group(1).lower() in STOP or m.group(2).lower() in STOP or m.group(2).lower() in PAIR_SECOND_STOP:
-                continue
-            at = text.find(m.group(0))
-            if at >= 0 and _overlaps((at, at + len(m.group(0))), known):
-                continue
-            out.append(("person-name", m.group(0)))
+    # headings too: a name in a `#` line is still a name; the hashes are blanked, not cut
+    plain = re.sub(r"^\s*#+\s*", lambda h: " " * len(h.group(0)), body)
+    for m in PAIR.finditer(plain):
+        if m.group(1).lower() in STOP or m.group(2).lower() in STOP or m.group(2).lower() in PAIR_SECOND_STOP:
+            continue
+        at = text.find(m.group(0))
+        if at >= 0 and _overlaps((at, at + len(m.group(0))), known):
+            continue
+        out.append(("person-name", m.group(0)))
     return out
 
 

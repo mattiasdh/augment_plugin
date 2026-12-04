@@ -201,3 +201,42 @@ def test_cli_without_files_is_usage_error(monkeypatch):
     with pytest.raises(SystemExit) as e:
         promote_check.main()
     assert e.value.code == 2
+
+
+# ---- review fixes: false negatives ----
+
+@pytest.mark.parametrize("text,cls", [
+    ("## Overleg met Jan Peeters", "person-name"),
+    ("# Jan Peeters", "person-name"),
+    ("Bereikbaar via T.0475 12 34 56.", "phone"),
+    ("tel: 0475 12 34 56", "phone"),
+    ("Tel.0475123456", "phone"),
+    ("Ereloon 7 procent voor Voorbeeldbouw.", "amount"),
+    ("Les honoraires: 7 pour cent pour Dupont.", "amount"),
+    ("Fee 7 percent for Acme.", "amount"),
+    ("De klant betaalt 5.000 euro voor de studie.", "amount"),
+    ("Le maître d'ouvrage paie 5.000 € par phase.", "amount"),
+    ("De opdrachtgever betaalt 1.200 EUR per maand.", "amount"),
+    ("De bouwheer legt € 3.000 in.", "amount"),
+    ("The client pays 400 euros per visit.", "amount"),
+    ("Kantoor op de Grote Markt 7, Brugge.", "address"),
+    ("Afspraak in de kerkstraat 12.", "address"),
+    ("221B Baker Street", "address"),
+    ("Baker Street 221", "address"),
+    ("Werf aan de Oude Markt 13", "address"),
+    ("Siège: Boulevard Anspach 1", "address"),
+])
+def test_false_negatives_now_flagged(tmp_path, text, cls):
+    found = {f["cls"] for f in check_text(tmp_path, text + "\n")}
+    assert cls in found, (text, found)
+
+
+@pytest.mark.parametrize("text", [
+    "# Cijfers en codes",
+    "## Fee table layout",
+    "De klant krijgt de tabel per fase.",
+    "Het project meet 12 procent minder dan gepland.",
+    "Versie 1.0475 van het bestand.",
+])
+def test_review_fixes_stay_quiet(tmp_path, text):
+    assert check_text(tmp_path, text + "\n") == []
