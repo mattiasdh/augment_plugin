@@ -31,7 +31,8 @@ def test_parity_with_fixture_queries(vault):
     cases = json.loads((FIX / "queries.json").read_text(encoding="utf-8"))
     assert len(cases) >= 10
     for c in cases:
-        got = [{"id": h["id"], "score": h["score"]} for h in V.query(vault, c["query"], limit=100)]
+        # The connector side runs with sources:false; the fixture pins the notes.
+        got = [{"id": h["id"], "score": h["score"]} for h in V.query(vault, c["query"], limit=100, sources=False)]
         assert got == c["hits"], c["query"]
 
 
@@ -60,13 +61,13 @@ def test_type_and_status_filters(vault):
 
 def test_source_filter_finds_project_notes(vault):
     # Title words reach the project's notes through the filter on what they cite.
-    got = V.query(vault, "demo hall", source=DEMO)
+    got = V.query(vault, "demo hall", source=DEMO, sources=False)
     assert ids(got) == ["augment_wiki/entity/demo-hall-contractor.md", "augment_wiki/entity/demo-hall-renovation.md"]
-    assert ids(V.query(vault, "demo hall", source="999 demo")) == ids(got)
+    assert ids(V.query(vault, "demo hall", source="999 demo", sources=False)) == ids(got)
     assert ids(V.query(vault, "demo", source="notes/40_LIBRARY")) == []
     # A word only a cited source's path carries: no note holds it, the widening finds the note.
     only, note = V.search(vault, "brief", source=DEMO)
-    assert ids(only) == ["augment_wiki/entity/demo-hall-renovation.md"]
+    assert ids(only) == ["augment_wiki/entity/demo-hall-renovation.md", f"{DEMO}/Brief.md"]
     assert "source" in note
     assert V.query(vault, "brief") == V.query(vault, "brief", source=DEMO)
     assert V.query(vault, "brief", source="notes/40_LIBRARY") == []
@@ -99,16 +100,16 @@ def test_unsearchable_query_and_missing_index_are_refused(vault, tmp_path):
 
 
 def test_usage_annotates_never_reorders(vault):
-    hits = V.query(vault, "takeoff volumes")
+    hits = V.query(vault, "takeoff volumes", sources=False)
     assert [h["score"] for h in hits] == [6, 6, 4]
     assert hits[0]["used"] == "2026-11-20"           # area-versus-volume
     assert hits[2]["used"] == "never"                # recording is on, this note was not used
-    text = run(vault, "takeoff volumes").stdout
+    text = run(vault, "takeoff volumes", "--type", "concept").stdout
     assert "(last used 2026-11-20)" in text and "(not used since usage recording began)" in text
 
 
 def test_limit_counts_the_rest(vault):
-    out = run(vault, "takeoff", "--limit", "1").stdout
+    out = run(vault, "takeoff", "--type", "concept", "--limit", "1").stdout
     assert "... 2 more; narrow the query" in out
     assert len(V.query(vault, "takeoff", limit=2)) == 2
     assert V.LIMIT == 12
@@ -128,6 +129,49 @@ def test_cli_json_shape(vault):
     assert hits[0] == {"id": "augment_wiki/concept/area-versus-volume.md", "title": "Area versus volume takeoff",
                        "type": "concept", "kind": "method", "status": "#current", "score": 6, "used": "2026-11-20",
                        "summary": "Volumes need thickness, areas need only a boundary."}
+
+
+def _with_orphan(vault):
+    """A source no note cites, whose path words are found nowhere else."""
+    p = Path(vault) / "augment_wiki" / "search.json"
+    d = json.loads(p.read_text(encoding="utf-8"))
+    d["sources"].append({"id": "notes/40_LIBRARY/Zebra census.md", "cited_by": [], "t": ["40_library", "census", "library", "note", "zebra"], "n": ["census", "zebra"]})
+    p.write_text(json.dumps(d), encoding="utf-8")
+
+
+def test_default_output_lists_matching_sources_with_the_notes(vault):
+    hits, note = V.search(vault, "tender")
+    assert note == ""
+    assert ids(hits) == ["augment_wiki/concept/bill-of-quantities-layout.md", "augment_wiki/entity/demo-hall-contractor.md",
+                         "notes/40_LIBRARY/Tender documents.md"]
+    assert hits[-1]["type"] == "source" and "cited by 1 note(s)" in hits[-1]["summary"]
+    # A note-type or status filter asks for notes only.
+    assert ids(V.query(vault, "tender", type_="concept")) == ["augment_wiki/concept/bill-of-quantities-layout.md"]
+    assert all(h["type"] != "source" for h in V.query(vault, "takeoff", status="superseded"))
+    out = run(vault, "tender").stdout
+    assert "notes/40_LIBRARY/Tender documents.md  [source" in out
+    # The connector's own parity fixtures run without sources.
+    assert ids(V.query(vault, "tender", sources=False)) == ids(hits)[:2]
+
+
+def test_uncited_matching_source_survives_the_widening(vault):
+    _with_orphan(vault)
+    only, note = V.search(vault, "zebra")
+    assert ids(only) == ["notes/40_LIBRARY/Zebra census.md"] and note == ""
+    wide, note = V.search(vault, "zebra", type_="theme")
+    assert ids(wide) == ["notes/40_LIBRARY/Zebra census.md"]
+    assert "theme" in note
+    assert "Zebra census" in run(vault, "zebra", "--type", "theme").stdout
+    assert "nothing in the wiki" in run(vault, "zebra", "--type", "theme", "--status", "current").stdout
+
+
+def test_type_source_with_zero_hits_widens_like_any_other_type(vault):
+    hits, note = V.search(vault, "warranty", type_="source")
+    assert ids(hits) == ["augment_wiki/tension/reuse-versus-warranty.md"]
+    assert "source" in note and "other types" in note
+    out = run(vault, "warranty", "--type", "source").stdout
+    assert "reuse-versus-warranty" in out and "nothing of type source" in out
+    assert "nothing in the wiki" in run(vault, "xyzzy", "--type", "source").stdout
 
 
 def run(vault, *args):

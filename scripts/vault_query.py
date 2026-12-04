@@ -13,16 +13,19 @@ open only the hits you need.
     vault_query.py <vault> "<words>" [--type T] [--status S] [--source PREFIX]
                    [--limit N] [--json]
 
---type      concept, entity, tension, theme, or source (sources whose path words match)
+--type      concept, entity, tension, theme, or source (only the sources whose path words match)
 --status    a note's status, with or without the `#` (current, stale, superseded...)
 --source    notes citing a source under this path prefix or folder name, so a project's
             notes are found through their sources ("999 Demo", "notes/10_PROJECTS/999 Demo")
 --limit     hits to print (default 12); the rest are counted
 --json      a list of {id, title, type, kind, status, score, used, summary}
 
-A query with no hit is widened once: the type filter is dropped, then the words are
-matched against the paths of the sources the notes cite, and the notes citing a matching
-source are listed. When that finds nothing the output says the wiki holds nothing on it.
+Sources whose path words match are listed with the notes, as the connector's `vault_search`
+does (type `source`; a note-type or `--status` filter asks for notes only). A query with no
+hit is widened once: the type filter is dropped (`--type source` widens too), then the words
+are matched against the paths of the sources, and the notes citing a matching source are
+listed beside the sources themselves, cited or not. When that finds nothing the output says
+the wiki holds nothing on it.
 Scoring and order are pinned to the connector by a shared fixture (tests/fixtures/search,
 connector/test/search-parity.test.ts); `--status`, `--source` and the widening are
 Python-side only. A vault with no search.json is refused: run `gen_search.py` first.
@@ -132,32 +135,49 @@ def _sources_as_hits(d, qt, source):
     return _rank(hits)
 
 
-def search(vault, words, type_=None, status=None, source=None):
-    """Every hit, best first, and how it was found: "" (directly) or what the widening dropped or matched."""
+def _merge(notes, sources):
+    """Notes and sources in one list, as the connector ranks them: score, then notes before sources, then path."""
+    return sorted(notes + sources, key=lambda h: (-h["score"], h["type"] == "source", h["id"]))
+
+
+def _default(d, qt, status, source, recording, sources):
+    """No type filter: the notes, the sources whose path words match, and when no note carries the words, the notes citing them."""
+    notes = _by_words(d, qt, None, status, source, recording)
+    srcs = _sources_as_hits(d, qt, source) if sources and not status else []
+    if notes:
+        return _merge(notes, srcs), ""
+    cited = _by_source_words(d, qt, None, status, source, recording)
+    if cited:
+        return _merge(cited, srcs), "no note carries those words; matched through the paths of the sources they cite"
+    return srcs, ""
+
+
+def search(vault, words, type_=None, status=None, source=None, sources=True):
+    """Every hit, best first, and how it was found: "" (directly) or what the widening dropped or matched.
+
+    `sources=False` leaves the sources whose path words match out, as the connector's `sources: false` does."""
     qt = tokens(words)
     if not qt:
         raise SystemExit("REFUSED: no searchable words in the query")
     d = _load(vault)
     recording = any(n.get("u") for n in d["notes"])
     if type_ == "source":
-        hits = _sources_as_hits(d, qt, source)
-        return hits, ""
-    hits = _by_words(d, qt, type_, status, source, recording)
+        hits = _sources_as_hits(d, qt, source) if sources else []
+    elif type_:
+        hits = _by_words(d, qt, type_, status, source, recording)
+    else:
+        return _default(d, qt, status, source, recording, sources)
     if hits:
         return hits, ""
-    if type_:
-        hits = _by_words(d, qt, None, status, source, recording)
-        if hits:
-            return hits, f"nothing of type {type_}; showing other types"
-    hits = _by_source_words(d, qt, None, status, source, recording)
+    hits, note = _default(d, qt, status, source, recording, sources)
     if hits:
-        return hits, "no note carries those words; matched through the paths of the sources they cite"
+        return hits, note or f"nothing of type {type_}; showing other types"
     return [], ""
 
 
-def query(vault, words, type_=None, status=None, source=None, limit=LIMIT):
+def query(vault, words, type_=None, status=None, source=None, limit=LIMIT, sources=True):
     """Ranked hits as dicts {id, title, type, kind, status, score, used, summary}; empty when the wiki holds nothing."""
-    hits, _ = search(vault, words, type_, status, source)
+    hits, _ = search(vault, words, type_, status, source, sources)
     return hits[:limit]
 
 

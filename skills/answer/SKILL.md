@@ -27,7 +27,7 @@ Read `rules/freshness.md §Freshness` and run the check before retrieving. A clo
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/vault_query.py" <vault> "<words>" [--type concept|entity|theme|tension|source] [--status S] [--source <path prefix or project>] [--limit 12] [--json]
 ```
 
-Each hit prints its path, title, type, status, last use and summary sentence. Through the connector the same query is `vault_search` (no filters); in Tier 2, `run_script vault_query`. **Never read `augment_wiki/index.jsonl` whole**: on a mature vault it is about a hundred thousand tokens, and the query answers what it was read for. A query with no hit is widened once by the script; when it then says the wiki holds nothing, that is the first gap the answer names, and the sources may still hold it (step 3).
+Each hit prints its path, title, type, status, last use and summary sentence. Through the connector the same query is `vault_search` (no filters); in Tier 2, `run_script vault_query`. **Never read `augment_wiki/index.jsonl` whole**: on a mature vault it is about a hundred thousand tokens, and the query answers what it was read for. Sources whose path words match are listed with the notes. A query with no hit is widened once by the script (the type filter dropped, then the sources' paths); when it then says the wiki holds nothing, that is the first gap the answer names, and the sources may still hold it (step 3).
 
 **2. Open only what survives the narrowing.** The query says what exists and where; the notes say what they hold. Reading the whole vault to answer a narrow question is what the query exists to prevent.
 
