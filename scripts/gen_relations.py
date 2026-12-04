@@ -70,7 +70,7 @@ only ever feed this advisory view, clearly marked, never the sourced graph.
 import _cli
 import datetime, glob, json, math, os, re, sys
 import ledger
-from _gen_util import write_if_changed, read_note, split_note, links_in, fm_block, stamp, load_queue
+from _gen_util import write_if_changed, read_note, split_note, links_in, fm_block, stamp, load_queue, load_config, slice_size
 from collections import Counter, defaultdict
 from itertools import combinations
 _cli.help_guard()
@@ -643,7 +643,7 @@ def main():
     # AI-prompt procedures) sitting in the lane for weeks as repeated pairwise noise
     # before a theme was minted by hand. Reported, never applied: minting an anchor is
     # a MINT decision with the person present, and the slice is what surfaces it.
-    SLICE = 20
+    SLICE = slice_size(load_config(ROOT))
     CLUSTER_MIN = 3
     hot = Counter()
     for _adj, _c, _a, _b, _lane in prio_pairs[:SLICE]:
@@ -823,7 +823,7 @@ def main():
         if clusters:
             prio_note += ("; CLUSTER first: " +
                           ", ".join(f"{n} in {k}" for n, k in clusters) +
-                          " of the 20 drawn pairs, an anchor question before a pairwise one")
+                          f" of the {SLICE} drawn pairs, an anchor question before a pairwise one")
         if outstanding and priority_n:
             # The pacing gate holds the backlog, never the priority lane: a candidate
             # belonging to freshly processed material is proposed at the next SWEEP

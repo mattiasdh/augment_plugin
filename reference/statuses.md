@@ -10,6 +10,7 @@ The first two are the person's declared intent. The rest are written by the syst
 |---|---|---|
 | `#to-process` | queued for processing | person |
 | `#excluded` | never process, permanent exclusion | person |
+| `#held` | on the `augment:` line beside `#to-process`: the person's hold; the unprocessed source waits and does not wake the nightly consolidate phase | person |
 | `#processed #linked` | processed, and at least one wiki note cites it | `process`, through `sync_source_state.py` |
 | `#processed #unlinked` | processed, but no wiki note cites it | `process`, through `sync_source_state.py` |
 | `deleted` (index only) | the file was removed from the source tree by the person | `record_rename.py`, nightly or at the sweep |

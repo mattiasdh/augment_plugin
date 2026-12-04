@@ -46,6 +46,19 @@ def load_config(root):
         return yaml.safe_load(f) or {}
 
 
+DEFAULT_SLICE = 7     # `convergence.slice`: how many candidates the night's convergence pass draws
+DEFAULT_FULL_DAY = "sun"   # `night.full_day`: the weekday the night runs every phase
+
+
+def slice_size(config):
+    """The convergence slice: `convergence.slice` from config.yaml (a positive integer), else 7."""
+    try:
+        n = int(((config or {}).get("convergence") or {}).get("slice", DEFAULT_SLICE))
+    except (TypeError, ValueError):
+        return DEFAULT_SLICE
+    return n if n > 0 else DEFAULT_SLICE
+
+
 def display_path(path, config):
     """A source path with the vault's source root stripped, for display.
 

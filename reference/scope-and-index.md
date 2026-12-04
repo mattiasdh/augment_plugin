@@ -67,7 +67,14 @@ scope:
 harvest:                        # narrower than #to-process: dated decisions only
   mode: decision-harvest
   paths: ["notes/10-19 Practice/12 tender"]
+
+night:
+  full_day: sun                 # the weekday the night runs every phase (default sun)
+convergence:
+  slice: 7                      # candidates the night's convergence pass draws (default 7)
 ```
+
+`night.full_day` and `convergence.slice` are optional and read with those defaults when absent: `scripts/night_plan.py` takes the weekday (`mon` to `sun`) on which the nightly cycle runs every phase whatever the vault holds, and `gen_relations.py` takes the size of the slice of the candidate net that the night works.
 
 `contract_version` records which plugin release last compiled this vault. Where it does not match the installed plugin, the cycle reports a migration notice rather than compiling on, since a vault compiled under one set of rules and maintained under another drifts in ways no check downstream can see.
 
