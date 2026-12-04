@@ -192,7 +192,7 @@ def apply_all(vault, today, days, dry_run=False):
         by_item.setdefault(t["id"], []).append(t)
     for item_id in sorted(by_item):
         group = sorted(by_item[item_id], key=lambda t: t["date"], reverse=True)
-        if item_id in unreadable and unreadable[item_id] > group[0]["date"]:
+        if item_id in unreadable and unreadable[item_id] >= group[0]["date"]:
             # The newest briefing's word on this item cannot be read: an older tick is not applied in its place.
             item = find_item(vault, item_id)
             for t in group:

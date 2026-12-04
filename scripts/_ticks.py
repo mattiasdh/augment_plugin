@@ -15,7 +15,8 @@ approval needs a conversation has no box and ends `· answer in a sweep`; it can
 answered in a sweep. `<rev>` is the revision of the item the line showed: a tick applies
 only if the item is still at that revision. Only lines of this shape inside this section
 read as ticks, and only at the left margin; the owner's other words (a note after a line,
-an indented sub-bullet, prose, a checkbox in another section) are ignored.
+an indented sub-bullet, prose, a checkbox in another section) are ignored. A box holding anything but those marks
+(`[ -]`, `[xx]`, `[✔️]`, `[]`) is an unknown mark, never a tick, so it cannot be read past.
 """
 import os
 import re
@@ -32,7 +33,7 @@ MARKS = {"x": "approve", "X": "approve", "-": "reject", ">": "hold", " ": None}
 
 _ID = "(" + ledger.QUEUE_ID_RE.pattern + ")"
 _BULLET = re.compile(r"^[-*+][ \t]+(.*?)[ \t]*$")          # column 0 only: an indented sub-bullet is the owner's own note
-_TICK = re.compile(r"^\[(.)\][ \t]+" + _ID + r"[ \t]+r(\d+)\b[ \t]*(.*)$")
+_TICK = re.compile(r"^\[([^\]]*)\][ \t]+" + _ID + r"[ \t]+r(\d+)\b[ \t]*(.*)$")
 _PLAIN = re.compile(r"^" + _ID + r"[ \t]+r(\d+)\b[ \t]*(.*)$")
 
 
@@ -54,7 +55,7 @@ def format_line(item_id, rev, line, recommendation=None, reason=None, tickable=T
 def parse_item(text):
     """One list item's text (after its bullet) read as a tick line, or None.
 
-    A dict of `id`, `rev`, `mark` (the character in the box, None for a line without one),
+    A dict of `id`, `rev`, `mark` (what is in the box, however long; None for a line without one),
     `verdict` (approve, reject, hold; None when blank or not a mark we know), `boxed`,
     `rest` (what follows the revision, the leading separator dropped)."""
     text = text.strip()

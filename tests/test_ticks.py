@@ -129,7 +129,8 @@ def test_tick_states_parse():
     got = [(t["id"], t["rev"], t["mark"], t["verdict"], t["boxed"]) for t in ticks.parse(text)]
     assert got == [("CV-261204-1", 2, "x", "approve", True), ("CV-261204-2", 1, "-", "reject", True),
                    ("Q-261204-3", 1, ">", "hold", True), ("MB-261204-4", 1, " ", None, True),
-                   ("RM-261204-5", 1, "?", None, True), ("MB-261203-7", 1, None, None, False)]
+                   ("RM-261204-5", 1, "?", None, True), ("SL-261204-6", 1, "xx", None, True),
+                   ("MB-261203-7", 1, None, None, False)]
     assert ticks.format_line("CV-261204-1", 2, "a  b\nc", "approve", "why", True) == \
         "- [ ] CV-261204-1 r2 · a b c · recommend approve: why"
     assert ticks.format_line("MB-261204-4", 1, "split", "hold", "why", False) == \
@@ -192,6 +193,26 @@ def test_unknown_newest_mark_suppresses_older_ticks(tmp_vault):
     # once the newest briefing is readable again, it decides
     briefing(tmp_vault, WED, [tick(item, 1, "x")])
     assert "APPLIED" in apply(tmp_vault).stdout and calls(tmp_vault) == [["--approved"]]
+
+
+@pytest.mark.parametrize("box", ["[ -]", "[xx]", "[\u2714\ufe0f]", "[]"])
+def test_a_multi_character_box_in_the_newest_briefing_is_an_unknown_mark(tmp_vault, box):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "x")])
+    briefing(tmp_vault, TUE, [f"- {box} {item} r1 · a-note gets Keyword b-note · recommend approve: same mechanism"])
+    r = apply(tmp_vault)
+    assert statuses(r) == ["SKIPPED", "SKIPPED"] and calls(tmp_vault) == [], r.stdout
+    assert "unrecognised mark" in r.stdout
+    assert item in queue_text(tmp_vault)
+
+
+def test_an_unknown_and_a_valid_mark_in_one_briefing_cancel_to_unreadable(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, TUE, [tick(item, 1, "?"), tick(item, 1, "x")])                             # the same day, two readings
+    r = apply(tmp_vault)
+    assert set(statuses(r)) == {"SKIPPED"} and calls(tmp_vault) == [] and item in queue_text(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "x")])
+    assert "APPLIED" not in apply(tmp_vault).stdout and calls(tmp_vault) == []
 
 
 def test_unclear_newest_mark_suppresses_older_ticks(tmp_vault):
