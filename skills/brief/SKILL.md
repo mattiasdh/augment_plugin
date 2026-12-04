@@ -15,7 +15,7 @@ Confirm the tier as `rules/surfaces.md §The gate` sets out and run the freshnes
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_briefing.py" <vault> [--date YYYY-MM-DD] [--scheduled] [--calendar <outcome>]
 ```
 
-**The nightly cycle passes `--scheduled`, and a person asking never does.** With it, the script prints `SKIP: …` and stops on a day `briefing.days` does not list (every day is listed by default) or when `briefing.enabled` is false; then the briefing is not written, and the cycle says so in one line. Asked for by hand, on any day, it always runs. A briefing is written every day; after a gap the window reaches back to the previous briefing (up to seven days).
+**The nightly cycle passes `--scheduled`, and a person asking never does.** With it, the script prints `SKIP: …` and stops on a day `briefing.days` does not list (mon to fri by default; a holiday or closure is still a briefing day) or when `briefing.enabled` is false; then the briefing is not written, and the cycle says so in one line. Asked for by hand, on any day, it always runs. A briefing is written on each listed day, holidays included; after a gap the window reaches back to the previous briefing (up to seven days).
 
 **A briefing is never overwritten.** When this morning's dated file exists, the script prints `already written: <path>` and no facts: the person's ticks live in that file. A manual `/augment:brief` on such a day writes no file. It reads the existing note, refreshes the calendar (`references/calendar.md`), prints the briefing in the conversation with the refreshed agenda, and re-renders and publishes the page from the note (step 5); it commits only what rendering changed.
 

@@ -2,7 +2,7 @@
 
 Read when the facts' `look_ahead` is not empty (`briefing.calendar` is not false), and on a manual brief for a day already written, which refreshes the calendar. In the nightly cycle the conductor makes the lookup and the classification below itself and hands the briefing the events and the outcome (`skills/dream/references/phase-9-brief.md`); the briefing then makes no calendar call of its own and reads only the matching and the cards here. On a day already written, classify and print the agenda only: record nothing and write nothing into the note.
 
-The facts carry `look_ahead`: the briefing morning (`Today`) and the next working day, headed `Tomorrow` when it is the next calendar day, else by its date (Friday → `Monday 2 November`; before a holiday, the first working day after it, from `briefing.days`, `briefing.holidays` and `briefing.closed`). An empty `look_ahead` means `briefing.calendar: false`: skip this step and the agenda line.
+The facts carry `look_ahead`: the briefing morning (`Today`) and the next working day (the next day `briefing.days` lists that is no holiday or closure), headed `Tomorrow` when it is the next calendar day, else by its date (Friday → `Monday 2 November`; before a holiday, the first working day after it, from `briefing.days`, `briefing.holidays` and `briefing.closed`). An empty `look_ahead` means `briefing.calendar: false`: skip this step and the agenda line.
 
 ## Look it up
 

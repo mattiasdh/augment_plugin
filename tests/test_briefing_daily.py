@@ -1,4 +1,4 @@
-"""The briefing every day, and calendar failures diagnosed with the fix to make (Review Focus 5).
+"""The briefing on weekdays, holidays included, and calendar failures diagnosed with the fix to make (Review Focus 5).
 
 Synthetic vault (tmp_vault); gen_briefing's clock is faked where a weekday matters.
 """
@@ -43,35 +43,61 @@ def page(vault):
     return (vault / "p.html").read_text(encoding="utf-8")
 
 
-def test_default_days_all_seven():
+class _Clock:
+    """gen_briefing's clock fixed at 05:00 on a given day, for `--scheduled`."""
+
+    def __init__(self, monkeypatch, g, y, m, d):
+        class Fixed(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(y, m, d, 5, 0, tzinfo=tz)
+
+        fake = types.SimpleNamespace(**{k: getattr(datetime, k) for k in dir(datetime) if not k.startswith("__")})
+        fake.datetime = Fixed
+        monkeypatch.setattr(g, "datetime", fake)
+
+
+def scheduled(vault, monkeypatch, capsys, day, config=""):
+    g = load("gen_briefing")
+    _Clock(monkeypatch, g, *day)
+    if config:
+        (vault / "augment_wiki" / "config.yaml").write_text(config, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["gen_briefing.py", str(vault), "--scheduled"])
+    g.main()
+    return capsys.readouterr().out
+
+
+def test_briefing_days_default_to_weekdays_and_look_ahead_skips_the_rest():
     g = load("gen_briefing")
     start = datetime.date(2026, 12, 7)                                    # a Monday
-    assert all(g.working(start + datetime.timedelta(days=i), {})[0] for i in range(7))
-    # the look-ahead is the plain next day on a Saturday and a Sunday, and Friday no longer jumps to Monday
-    for morning in (datetime.date(2026, 12, 11), datetime.date(2026, 12, 12), datetime.date(2026, 12, 13)):
-        ahead = g.look_ahead(morning, {})
-        assert ahead[1]["heading"] == "Tomorrow" and ahead[1]["date"] == (morning + datetime.timedelta(days=1)).isoformat()
-    # a configured list and a holiday still win
-    assert not g.working(datetime.date(2026, 12, 12), {"days": ["mon", "tue"]})[0]
-    assert not g.working(datetime.date(2026, 12, 25), {"holidays": "BE"})[0]
-    assert g.look_ahead(datetime.date(2026, 12, 24), {"holidays": "BE"})[1]["heading"].startswith("Saturday")
+    assert [g.briefing_day(start + datetime.timedelta(days=i), {})[0] for i in range(7)] == [True] * 5 + [False] * 2
+    friday = g.look_ahead(datetime.date(2026, 12, 11), {})                # Friday looks ahead to Monday
+    assert friday[1] == {"date": "2026-12-14", "heading": "Monday 14 December"}
+    assert g.look_ahead(datetime.date(2026, 12, 9), {})[1]["heading"] == "Tomorrow"
+    # a configured list wins; with all seven listed, the day after Friday is Saturday
+    assert not g.briefing_day(datetime.date(2026, 12, 8), {"days": ["mon", "wed"]})[0]
+    assert g.look_ahead(datetime.date(2026, 12, 11), {"days": list(g.DAYS)})[1]["date"] == "2026-12-12"
 
 
-def test_scheduled_weekend_not_skipped_by_default(tmp_vault, monkeypatch, capsys):
+def test_a_holiday_is_a_briefing_day_but_never_the_look_ahead():
     g = load("gen_briefing")
+    cfg = {"holidays": "BE", "closed": ["2026-12-24"]}
+    assert g.briefing_day(datetime.date(2026, 12, 25), cfg)[0]            # Christmas Friday: the briefing is still written
+    assert not g.working(datetime.date(2026, 12, 25), cfg)[0] and not g.working(datetime.date(2026, 12, 24), cfg)[0]
+    # the day before a holiday (and the closure before it) looks past them, to Monday
+    assert g.look_ahead(datetime.date(2026, 12, 23), cfg)[1] == {"date": "2026-12-28", "heading": "Monday 28 December"}
+    assert g.look_ahead(datetime.date(2026, 12, 24), cfg)[1]["date"] == "2026-12-28"
 
-    class Sat(datetime.datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 12, 12, 5, 0, tzinfo=tz)
 
-    fake = types.SimpleNamespace(**{k: getattr(datetime, k) for k in dir(datetime) if not k.startswith("__")})
-    fake.datetime = Sat
-    monkeypatch.setattr(g, "datetime", fake)
-    monkeypatch.setattr(sys, "argv", ["gen_briefing.py", str(tmp_vault), "--scheduled"])
-    g.main()
-    out = capsys.readouterr().out
-    assert not out.startswith("SKIP") and json.loads(out)["write_to"] == "augment_wiki/view/briefings/briefing-20261212.md"
+def test_scheduled_holiday_weekday_writes_a_briefing(tmp_vault, monkeypatch, capsys):
+    out = scheduled(tmp_vault, monkeypatch, capsys, (2026, 12, 25), "briefing:\n  holidays: BE\n")
+    assert not out.startswith("SKIP") and json.loads(out)["write_to"] == "augment_wiki/view/briefings/briefing-20261225.md"
+    assert json.loads(out)["look_ahead"][1]["date"] == "2026-12-28"
+
+
+def test_scheduled_saturday_is_skipped_by_default(tmp_vault, monkeypatch, capsys):
+    out = scheduled(tmp_vault, monkeypatch, capsys, (2026, 12, 12))
+    assert out.startswith("SKIP: sat is not a briefing day (briefing.days: mon, tue, wed, thu, fri)")
 
 
 def test_calendar_expired_line(tmp_vault):

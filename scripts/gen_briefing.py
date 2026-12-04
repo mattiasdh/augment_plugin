@@ -123,18 +123,31 @@ def holidays(b, year):
     return out
 
 
-def working(day, b):
-    """(is a working day, why not): a day `briefing.days` lists (all seven by default) that is no holiday or closure."""
-    days = [str(d).strip().lower()[:3] for d in (b.get("days") or DAYS)]
+def _days(b):
+    return [str(d).strip().lower()[:3] for d in (b.get("days") or DAYS[:5])]
+
+
+def briefing_day(day, b):
+    """(is a briefing day, why not): a day `briefing.days` lists (mon to fri by default). Holidays and closures
+    do not matter here: a briefing is still written on one."""
+    days = _days(b)
     if DAYS[day.weekday()] not in days:
         return False, f"{DAYS[day.weekday()]} is not a briefing day (briefing.days: {', '.join(days)})"
-    if day in holidays(b, day.year):
-        return False, f"{day.isoformat()} is a holiday or closure (briefing.holidays, briefing.closed)"
     return True, ""
 
 
+def working(day, b):
+    """(is a working day, why not): a day `briefing.days` lists that is no holiday or closure. This is what the
+    look-ahead (and so the conductor's calendar window) lands on; the briefing itself ignores holidays."""
+    ok, why = briefing_day(day, b)
+    if ok and day in holidays(b, day.year):
+        return False, f"{day.isoformat()} is a holiday or closure (briefing.holidays, briefing.closed)"
+    return ok, why
+
+
 def look_ahead(morning, b):
-    """The briefing morning and the next working day after it, with the heading each gets."""
+    """The briefing morning and the next working day after it (the next day `briefing.days` lists that is no holiday
+    or closure), with the heading each gets."""
     nxt = morning + datetime.timedelta(days=1)
     for _ in range(21):
         if working(nxt, b)[0]:
@@ -557,7 +570,7 @@ def main():
     ap.add_argument("--since")
     ap.add_argument("--until")
     ap.add_argument("--scheduled", action="store_true",
-                    help="the nightly run: print SKIP and stop on a day briefing.days does not list")
+                    help="the nightly run: print SKIP and stop on a day briefing.days does not list (mon to fri by default; holidays do not skip)")
     ap.add_argument("--calendar", help="how the calendar lookup went: ok, not-attached, expired or error[:<class>]; "
                     "recorded in the facts, absent = unknown")
     a = ap.parse_args()
@@ -576,7 +589,7 @@ def main():
         if b.get("enabled") is False:
             print("SKIP: briefing.enabled is false in config.yaml")
             return
-        ok, why = working(now.date(), b)
+        ok, why = briefing_day(now.date(), b)
         if not ok:
             print(f"SKIP: {why}; a briefing asked for by hand still runs")
             return
