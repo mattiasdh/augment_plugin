@@ -39,7 +39,7 @@ The full steps, with the exact commands, are in `references/procedure.md`. In ou
 
 ## Duties in force
 
-- **Language, per promotion.** Propose the language of the source the card rests on, and ask mdh to confirm or override. `keywords` stay NL, FR and EN, as aa requires.
+- **Language: the source's own.** Write the card in the language of the source it rests on (French note, French card; mdh's English position, English card), never asked per promotion and never translated away from it. `keywords` stay NL, FR and EN, as aa requires.
 - **`basis` names the source, never copies it** (decision 3): the meeting or document, its date, who took the decision, in what role, specific enough for a colleague to find it on the office server. An old `basis` that reads "aa+ vault note …" or "aa+ vault memory cards on …" is rewritten on the card's first re-promotion (decision 11); where the convention is mdh's own position, `basis` reads "mdh, managing partner, <date>" (decision 13). **When the augment item does not say who, ask mdh, and do not draft without it.**
 - **Partner positions and MR !6.** Before drafting a card that rests on a partner's position, check the state of aa MR !6 (`references/procedure.md`) and warn mdh while it is open: the card relies on the rule !6 adds, and mdh merges !6 first or with it.
 - **Stop on aa-changed.** When the plan says `aa-changed` or `aa-superseded`, stop for that card and show both diffs side by side: the aa change since the last promotion (`aa_diff`) and the augment change (`augment_diff`). mdh chooses: fold the aa change into the update, or drop the update for now. Never overwrite a colleague's change unseen, and never reactivate a superseded card.

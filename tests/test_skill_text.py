@@ -214,8 +214,12 @@ def test_promote_content_musts():
     # project code, phase and status asked at the first promotion
     assert "first promotion" in skill and "aa project code" in skill
     assert "`phase`" in skill and "`status`" in skill
-    # language asked per promotion
-    assert "Language, per promotion" in skill and "confirm or override" in skill
+    # language: the source's own, never asked
+    assert "Language: the source's own" in skill and "never asked per promotion" in skill
+    assert "confirm or override" not in everything
+    # GitLab connector fallback in the cloud
+    assert "get_merge_request" in proc and "save_merge_request" in proc
+    assert "never passed as a push option" in proc
     # basis per decisions 3, 11, 13; asks who when unknown
     for d in ("decision 3", "decision 11", "decision 13"):
         assert d in skill, d

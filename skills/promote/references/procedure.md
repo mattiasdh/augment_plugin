@@ -28,6 +28,8 @@ One run may carry several items. By default one run opens one merge request; whe
 
    It moves `proposed` pairs to `merged` (the aa file on `origin/main` carries the recorded `origin` hash, or GitLab says merged) or `closed` (the MR was closed unmerged), and lists drift: `merged` or `held` pairs whose augment item changed since the promoted version and since any held version. Its `needs_attention` list names pairs whose item is missing, has moved (record the move, step 1) or whose decision line changed, each with a reason: show them to mdh before planning. Use `--dry-run` to see the transitions without writing them, `--json` to read them. An unreachable aa skips the merge part with one line; drift is still listed. Offer the drift to mdh as items to promote in this run.
 
+   **GitLab unreachable (cloud).** The REST API answers 404 for the private aa project there. When `promote_status.py` reports GitLab unreachable and the session has the GitLab connector (tools like `get_merge_request` and `save_merge_request` of the `gitlab` MCP server), read each `proposed` pair's MR state with `get_merge_request` (project `architectesassoc/aa`, its `mr_iid`) and record `merged` or `closed` through `promote_record.py`. Record `merged` only when the aa file on `origin/main` carries the origin hash; otherwise leave the pair `proposed` and say so.
+
 3. **No argument: the queued records.** List the pairs in state `queued`:
 
    ```bash
@@ -92,7 +94,7 @@ As aa's `write` step 2 does: read the destination folder's `INDEX.md` and the re
 - **New card**: from aa's card shape (`cards.md`) or, for a project, from aa's templates. A project decision becomes `10_projects/<code>_<slug>/decisions/YYYY-MM-DD_slug.md` plus the `PROJECT.md` update `project-folder.md` requires (the three most recent decisions, `updated`). A project's first promotion also writes `PROJECT.md` from the template, with the code, `phase` and `status` mdh gave.
 - **Update**: start from the current aa card on `origin/main` and apply only what changed in augment since the record's `vault_commit` (`augment_diff`). Show mdh the augment diff and the resulting aa diff.
 - **Adapted conventions** (decision 2b): the card may be narrowed to the office case, aligned to the card it extends, or translated. The augment item is not rewritten to match.
-- **Language**: propose the language of the source the card rests on; mdh confirms or overrides. `keywords` in NL, FR and EN.
+- **Language**: the language of the source the card rests on, never asked and never translated away from it. `keywords` in NL, FR and EN.
 - **`basis`** per decisions 3, 11 and 13: meeting or document, date, who and role. Rewrite an old "aa+ vault …" basis on the first re-promotion. mdh's own position reads "mdh, managing partner, <date>". When the item does not say who, ask, and do not draft until mdh answers.
 - **`applies`** where `cards.md` says to (design preferences, software quirks).
 - **`origin`**: one `augment <vault path> @ <hash>` per augment item drawn from, separated by `; `. The hash is the row's `item_hash_now` (for a decision, the last part of its key). Get it alone with:
@@ -154,7 +156,7 @@ git -C "$AA" push -u origin "$BR" \
 
 The push output prints the merge request link (`remote: View merge request for …: https://gitlab.com/architectesassoc/aa/-/merge_requests/<iid>`). **Report the MR only from that output**, and keep the IID it ends in. When the output holds no link, say no MR was opened, and stop before recording.
 
-Set the description from `$DESC`, the text just checked, with `glab mr update <iid> -R architectesassoc/aa --description "$(cat "$DESC")"` or the GitLab API when either is available; otherwise print it for mdh to paste.
+Set the description from `$DESC`, the text just checked, with `glab mr update <iid> -R architectesassoc/aa --description "$(cat "$DESC")"`; when glab is absent, with the GitLab connector's `save_merge_request` (project `architectesassoc/aa`, `merge_request_iid`, `description`); otherwise print it for mdh to paste. Push options cannot carry newlines, so the description is never passed as a push option.
 
 ### mr-open: update the open MR's branch
 
