@@ -10,7 +10,7 @@ Each item gets the same three-way answer. **Approve** applies it now, **hold** m
 
 **Name the write, do not describe the convention.** What they approve is a change to their notes, so the item states which note gains what. An arrow between two slugs will not do, since it leaves the direction to be inferred. **Propose a direction, not a pair**: a keyword tag is one-way by default, so name the note that gains it and say why that direction. The person may answer by redirecting rather than rejecting, which is approval of a narrower write.
 
-Each item carries a stable id, assigned when first queued and kept while it stays undecided: `CV-` for a pair, `MB-` for a membership, `RM-` for a removal, `SL-` for a sourced-link escalation. The list position is renumbered fresh each sweep, so a reply by position is read only against the list it answers.
+Each item carries a stable id, assigned when first queued and kept while it stays undecided: `CV-` for a pair, `MB-` for a membership, `RM-` for a removal, `SL-` for a sourced-link escalation, `PR-` for a promotion to aa (approve queues it for the next `promote` session, nothing is pushed). The list position is renumbered fresh each sweep, so a reply by position is read only against the list it answers.
 
 ```
 1. `CV-260829-1`: a-note gets Keyword: another-note. Why it is a genuine

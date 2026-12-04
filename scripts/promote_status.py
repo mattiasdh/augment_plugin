@@ -74,7 +74,8 @@ item becomes a prepared queue item of type `PR` (never a gate), through `sweep_q
 `--queue` exits 0 when aa or GitLab is unreachable (the `unreachable` line is the report); only a
 refused ledger transition exits 3. `--room` prints the slots the week still has. `--candidate`
 adds one promotion candidate (the night's rank subagent, `skills/dream/references/rank.md`): refused
-(exit 3, nothing written) when the cap is spent, when the pair already has any record (declined
+(exit 3, nothing written) when the cap is spent, when the line approving would write is refused
+by the ledger (an aa path outside `aa_memory/`, a malformed key), when the pair already has any record (declined
 included: never offered again unless a sweep reopens it, `promote_record.py queue`) or a live `PR-`
 item; `on-approve` is `queue`, `on-reject` is `decline`.
 
@@ -493,6 +494,11 @@ def add_candidate(vault, item, aa_path, why, key=None, day=None):
         now = promote_hash.item_hash(path, promote_plan.hash_kind(item)) if os.path.isfile(path) else None
     if not now:
         raise CandidateRefused(f"{item} cannot be hashed (not on disk, or a malformed --key)")
+    trial = promote_record._line(None, pid, item, aa_path, "queued", day.isoformat(),
+                                 {"item_hash": now, "key": key})
+    problems = ledger.validate(trial)
+    if problems:
+        raise CandidateRefused(f"approving would be refused by the ledger: {'; '.join(problems)}")
     pair = _pair_args(e) + ["--hash", now]
     return sq.add_item(vault, "PR", f"candidate: {_label(e)}: {why}",
                        "Queue it for the next promote session, or decline it for good.", day,

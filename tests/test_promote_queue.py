@@ -388,3 +388,12 @@ def test_a_configured_promotion_leaves_a_quiet_night_quiet(vault, tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.splitlines()[0].endswith("quiet night")
     assert any(l.startswith("RUN   promote-status") for l in r.stdout.splitlines())
+
+
+def test_candidate_that_approving_could_not_record_is_refused(vault):
+    make_card(vault, 1)
+    with pytest.raises(ps.CandidateRefused, match="ledger"):
+        ps.add_candidate(str(vault), card_path(1), "notes/x.md", "why", day=DATE)
+    with pytest.raises(ps.CandidateRefused):
+        ps.add_candidate(str(vault), "augment_wiki/entity/e.md", aa_path(1), "why", key="2026-11-02|src|xyz", day=DATE)
+    assert pr_items(vault) == []
