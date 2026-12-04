@@ -2,6 +2,30 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-04 Rev. B
+
+### New
+
+**Promotion to aa, the office memory.** Work stays in augment; when mdh judges an item ready, `/augment:promote` turns it into an aa card proposed by merge request. A wiki concept or theme, a memory card of an office convention, a project's identity or one of its decision lines can be promoted. The skill reads aa's own card format from a local aa clone on every run and keeps no copy of it, asks the card's language each time, and writes a `basis` that names the meeting or document, its date, who decided and in what role, asking mdh when the item does not say who. It opens the merge request with git push options and reports it only from the push output. mdh merges; promotion never does, and never pushes to aa's `main`.
+
+**Nothing is pushed before mdh has seen the content check.** `promote_check.py` flags, in Dutch, French and English, e-mail addresses, phone numbers, bank and national numbers, postal addresses, dates of birth, an amount beside a client or firm name, dispute vocabulary, person names and opinions attributed to someone; office number formats (1.000, 2,5 m²) are not read as phone numbers, and fee vocabulary alone is not flagged. The skill then reads each drafted card itself, and every finding needs keep, rewrite or drop before a push. The check runs once more on the final staged files and the merge request description immediately before every push.
+
+**Each promoted pair is recorded both ways.** The aa card carries an `origin` line naming the augment path and version; augment records the pair in a new ledger kind, `promotion`, written only by `promote_record.py`, with its state (queued, proposed, merged, closed, held, declined, linked, moved), the merge request and the aa blob. `view/promotions.md` lists every pair with its state and whether it has drifted. A later promotion sends only what changed since the promoted version, and stops to show both changes when someone else edited the aa card in the meantime; nothing is overwritten unseen and nothing flows back into augment. Renamed wiki notes and memory cards that changed type are followed, never guessed.
+
+**The existing hand-promoted cards are linked once.** `promote_link.py` proposes which vault item each aa card came from, starting with cards whose `basis` names the vault; aa's `prose-*` cards are left out. mdh confirms each pair; a confirmed pair is recorded as `linked`.
+
+**The night watches promoted items, and the queue carries them.** A new script phase, `promote-status`, runs every night once `promote.aa_clone` is set in `config.yaml`. It moves proposed pairs to merged or closed when the aa clone and GitLab can be read, and says so in one line when they cannot; it never fails the night. A promoted item that changed, or a pair whose item went missing, moved or whose decision line changed, becomes a prepared `PR-` item in the sweep queue. The ranking may add candidates from global convention cards, procedure and standard concepts, and new decisions of mapped projects. Drift and candidates share a cap of 3 new `PR-` items a week, drift first. Approving queues the pair for the next promote session and pushes nothing; rejecting holds that version, or that situation, so it is not offered again until it changes, and a declined candidate is never offered again unless a sweep reopens it. The sweep's health section reports pairs proposed or queued for more than 14 days, held drift and cards superseded in aa.
+
+### Change
+
+`PR` is a new queue type (not a gate), and `promote_record` joins the scripts a prepared command may run. The night plan's text header still reads quiet night when promotion is its only extra phase. The routing evals gain four cases (promote in Dutch, French and English, and a capture that names the office memory and must not promote), and a local test checks that every case is well formed; the evals README records 53 cases, not yet run on the paid suite.
+
+### Before you update
+
+**Redeploy the connector.** It bundles the write profile, which gains the `promotion` ledger kind and per-state patterns; until it is redeployed, the connector and `ledger.py` no longer judge ledger lines alike. Redeploy it with this release.
+
+**aa needs its counterpart.** aa MR !7 documents the `origin` key in aa's card format and adds its pattern check to aa's validator. Merge it before the first promotion; aa MR !6 (partner positions as a basis) is independent, and the skill warns while it is open.
+
 ## v2026-12-04 Rev. A
 
 ### Bug fix

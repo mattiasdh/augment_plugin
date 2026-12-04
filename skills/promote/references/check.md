@@ -10,7 +10,7 @@ Run the script over every drafted file, frontmatter and headings included (`basi
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/promote_check.py" <drafted file>... --vault <vault> --json
 ```
 
-`--vault` adds the names of the vault's person entities. It flags e-mail addresses, phone numbers, IBAN and BIC, postal addresses, national register numbers, dates of birth, amounts or rates in the same sentence as a client, project or firm name, dispute vocabulary, names of people, and third-party opinion markers next to a name. Fee vocabulary alone is not flagged (decision 14): a layout convention for fee tables passes. Office number formats (1.000, 2,5 m²) are never read as phone numbers.
+`--vault` adds the names of the vault's person entities. It flags e-mail addresses, phone numbers, IBAN and BIC, postal addresses, national register numbers, dates of birth, amounts or rates in the same sentence as a client, project or firm name, dispute vocabulary, names of people, and third-party opinion markers next to a name. Fee vocabulary alone is not flagged (decision 14): a layout convention for fee tables passes. Office number formats (1.000, 2,5 m²) are never read as phone numbers.
 
 The script flags; it does not decide, and it always exits 0. Its findings are the floor, not the check.
 
