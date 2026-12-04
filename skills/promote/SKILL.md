@@ -15,7 +15,7 @@ Promotion runs in Claude Code with a shell, on the vault (`rules/surfaces.md §T
 
 - **An item**: a wiki path, a memory card path, or `<entity path>#decisions` for a project's decisions.
 - **A project**: its entity, for the identity pair (`PROJECT.md`) and its decision lines.
-- **No argument**: start from the `queued` records, the pairs mdh approved for promotion. The night's prepared decisions (drift and candidates in the sweep queue) come later; until then a pair is queued with `promote_record.py queue` when mdh asks.
+- **No argument**: start from the `queued` records, the pairs mdh approved for promotion. The night offers drift and candidates as `PR-` items in the sweep queue, and approving one (a tick or a sweep answer) queues the pair; mdh can also ask for one, queued with `promote_record.py queue`.
 - **"Link the existing cards"**: the one-off link pass, `references/link.md`. aa's `prose-*` cards are excluded from linking: they keep their manual path.
 
 ## Setup

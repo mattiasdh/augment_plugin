@@ -208,6 +208,12 @@ python3 "$S/promote_record.py" <vault> decline --item <item> --aa-path <aa path>
 python3 "$S/promote_record.py" <vault> hold --item <item> --aa-path <aa path> [--key '<key>'] --hash <item_hash_now>
 ```
 
+**A live `PR-` item for a pair this run proposed, held or declined is settled here**, or its answer would later try a transition the pair no longer allows (approve's `queue` on a `proposed` pair is refused). Find it with `sweep_queue.py <vault> list --open` (its text names the item and the aa path) and close it:
+
+```bash
+python3 "$S/sweep_queue.py" <vault> resolve <PR id> --note "promoted in the promote session of <date>"
+```
+
 Regenerate the view and commit the vault as the working agreements say, message `PROMOTE: <what>`:
 
 ```bash

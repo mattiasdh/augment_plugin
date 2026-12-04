@@ -242,7 +242,7 @@ def test_promote_content_musts():
     assert "`prose-*` cards are excluded" in skill and "`prose-*` cards are excluded" in link
     assert "rewrite basis" in link.lower() and "decision 11" in link
     # no argument: start from queued records; the night's prepared decisions come later
-    assert "No argument" in skill and "`queued` records" in skill and "come later" in skill
+    assert "No argument" in skill and "`queued` records" in skill and "`PR-` items" in skill and "come later" not in skill
     assert 'list --state queued' in proc
     # the scripts the skill drives
     for cmd in ("promote_status.py <vault> --aa", "promote_plan.py", "promote_record.py",

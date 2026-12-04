@@ -397,3 +397,8 @@ def test_candidate_that_approving_could_not_record_is_refused(vault):
     with pytest.raises(ps.CandidateRefused):
         ps.add_candidate(str(vault), "augment_wiki/entity/e.md", aa_path(1), "why", key="2026-11-02|src|xyz", day=DATE)
     assert pr_items(vault) == []
+
+
+def test_promote_session_settles_the_pr_item_of_a_pair_it_proposed():
+    proc = read("skills/promote/references/procedure.md")
+    assert "sweep_queue.py\" <vault> resolve <PR id>" in proc and "PR-" in proc
