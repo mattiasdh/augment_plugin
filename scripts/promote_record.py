@@ -61,9 +61,9 @@ TRANSITIONS = {
     None: {"queued", "proposed", "linked", "declined", "held"},
     "queued": {"proposed", "held", "declined"},
     "proposed": {"merged", "closed", "proposed"},
-    "merged": {"queued", "proposed", "held"},
+    "merged": {"queued", "proposed", "held", "closed"},
     "held": {"queued", "proposed", "held"},
-    "linked": {"proposed", "queued", "held", "declined"},
+    "linked": {"proposed", "queued", "held", "declined", "closed"},
     "closed": {"queued", "proposed"},
     "declined": {"queued"},
     "moved": set(),
@@ -178,6 +178,8 @@ def build_parser():
         p.add_argument("--date")
         if name == "move":
             p.add_argument("--to", required=True)
+    ls = sub.add_parser("list")
+    ls.add_argument("--state", action="append", help="only pairs whose last state is this (repeatable)")
     r = sub.add_parser("refresh-blob")
     r.add_argument("--aa-path", required=True, dest="aa_path")
     r.add_argument("--blob", required=True)
@@ -191,6 +193,12 @@ def main(argv=None):
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
     try:
+        if args.command == "list":
+            states = set(args.state or [])
+            for e in ledger.promotion_state(args.vault).values():
+                if not states or e.get("state") in states:
+                    print(json.dumps(e, ensure_ascii=False))
+            return 0
         if args.command == "refresh-blob":
             lines = refresh_blob(args.vault, args.aa_path, args.blob, args.date)
         else:

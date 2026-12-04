@@ -31,7 +31,7 @@ One run may carry several items. By default one run opens one merge request; whe
 3. **No argument: the queued records.** List the pairs in state `queued`:
 
    ```bash
-   python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import ledger; print(json.dumps([e for e in ledger.promotion_state(sys.argv[2]).values() if e["state"] == "queued"], indent=1, ensure_ascii=False))' "$S" <vault>
+   python3 "$S/promote_record.py" <vault> list --state queued
    ```
 
    Each record's `item` (with `#decisions` when it carries a `key`) is an item for the plan. When mdh asks to queue a pair for later instead of promoting it now:
@@ -66,7 +66,7 @@ Read-only. One row per (item, aa file) pair, with `status`:
 python3 "$S/promote_record.py" <vault> move --item <move.item> --aa-path <move.aa_path> --to <move.to> [--key <key>]
 ```
 
-A closed card after mdh confirms it is gone from aa (the writer allows `closed` from `proposed` only; on exit 3 for a `merged` pair, tell mdh the pair stays as recorded and the view keeps showing it):
+A closed card after mdh confirms it is gone from aa:
 
 ```bash
 python3 "$S/promote_record.py" <vault> closed --item <item> --aa-path <aa path> [--key <key>]

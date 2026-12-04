@@ -127,9 +127,7 @@ def test_fix_round_commands_are_named():
 # the aa clone, not in this plugin's scripts/.
 PROMOTE = ROOT / "skills" / "promote"
 AA_SCRIPTS = {"build_digest", "build_index", "validate", "pack_addon"}
-# promote_status.py is being written on a sibling branch (Task 6); the controller removes
-# this exemption after merging it.
-PENDING_SCRIPTS = {"promote_status"}
+PENDING_SCRIPTS = set()
 
 
 def promote_texts():
@@ -227,7 +225,7 @@ def test_promote_content_musts():
     assert "rewrite basis" in link.lower() and "decision 11" in link
     # no argument: start from queued records; the night's prepared decisions come later
     assert "No argument" in skill and "`queued` records" in skill and "come later" in skill
-    assert '"queued"' in proc
+    assert 'list --state queued' in proc
     # the scripts the skill drives
     for cmd in ("promote_status.py <vault> --aa", "promote_plan.py", "promote_record.py",
                 "promote_check.py", "promote_hash.py", "promote_link.py", "gen_promotions_view.py"):

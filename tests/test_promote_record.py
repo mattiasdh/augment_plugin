@@ -87,7 +87,7 @@ ILLEGAL = [
     (["decline"], "merged"), (["decline"], "propose"), (["decline"], "hold"),
     (["queue"], "merged"), (["queue"], "link"), (["queue"], "queue"),
     (["propose"], "queue"), (["propose"], "hold"), (["propose"], "decline"),
-    (["propose", "merged"], "closed"), (["propose", "merged"], "decline"),
+    (["propose", "merged"], "decline"),
     (["propose", "closed"], "hold"), (["propose", "closed"], "merged"),
     (["hold"], "merged"), (["hold"], "decline"),
     (["link"], "merged"),
@@ -206,3 +206,22 @@ def test_help_prints_docstring(tmp_vault, capsys):
     out = subprocess.run([sys.executable, os.path.join(os.path.dirname(pr.__file__), "promote_record.py"), "-h"],
                          capture_output=True, text=True)
     assert out.returncode == 0 and "one writer" in out.stdout
+
+
+def test_merged_and_linked_pairs_can_close(tmp_vault):
+    v = str(tmp_vault)
+    pr.record(v, "propose", ITEM, AA, item_hash=H1, date="2026-12-03")
+    pr.record(v, "merged", ITEM, AA, item_hash=H1, date="2026-12-03")
+    assert pr.record(v, "closed", ITEM, AA, date="2026-12-04")[0]["state"] == "closed"
+
+
+def test_list_filters_by_state(tmp_vault, capsys):
+    v = str(tmp_vault)
+    pr.record(v, "queue", ITEM, AA, item_hash=H1, date="2026-12-03")
+    pr.record(v, "decline", "augment_wiki/concept/other.md", AA, item_hash=H1, date="2026-12-03")
+    capsys.readouterr()
+    assert pr.main([v, "list", "--state", "queued"]) == 0
+    out = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
+    assert [e["state"] for e in out] == ["queued"]
+    assert pr.main([v, "list"]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 2
