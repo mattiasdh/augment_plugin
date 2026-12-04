@@ -19,3 +19,5 @@ The prompts are generic on purpose: this repository is public, so no client or p
 - **After sharpening eight descriptions**: default model 41/41; Haiku 26/41. The sweep and cycle confusions are gone. The weak boundary left is `write` against `remember` on Haiku, which tends to read "note this down" as memory; a trace showed it reaching first for Claude Code's built-in auto memory. Treat a Haiku score as a margin indicator, and the default model's as the gate.
 
 2026-10-02: 44 cases, adding three "keep this" requests (content to `write`, method to `remember`, a rule for a skill's output to `write`). Default model 44/44, after `write`'s description took the skill-rule case, which the first run sent to `remember` (43/44).
+
+2026-12-04: 49 cases, after the cost-and-speed release shortened every skill description. Default model 49/49.
