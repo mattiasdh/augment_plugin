@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: Entry point and router for an intelligence-augmentation vault, a person-authored source tree plus a model-compiled wiki of concept, entity, theme, hub and tension notes. Use when the person asks what the vault system can do or which operation fits, when the request concerns the vault or the wiki as a whole, when it is ambiguous which operation applies, or when the person mentions a memo, a source note, a concept or entity note, the backlog, the nightly cycle, the sweep, digesting or flagging. Routes to write, process, answer, discuss, mint, dream and sweep, to brief for the morning briefing, to record for saving and resuming a session's work, and to remember, recall and activate for the memory layer.
+description: Use when the person asks what the vault does or which operation fits, for the vault as a whole or unclear requests, or names a memo, source, concept or entity note, the backlog, digesting or flagging. Routes to write, process, answer, discuss, mint, dream and sweep, brief, record and memory skills.
 ---
 
 # The vault
@@ -11,7 +11,7 @@ The person does not edit wiki notes. Corrections travel through the sources, nev
 
 ## Before anything
 
-Confirm the tier before anything else, as `rules/surfaces.md` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through that rule's table.
+Confirm the tier before anything else, as `rules/surfaces.md §The gate` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through `rules/surfaces.md §Tier 2, Obsidian`; through the connector, through `rules/surfaces.md §The connector`.
 
 **Run the freshness check first, on every operation, including read-only ones.**
 
@@ -72,4 +72,4 @@ New source notes default to `_inbox/` unless the person names a home in the sour
 
 Scripts under `${CLAUDE_PLUGIN_ROOT}/scripts/` are deterministic and are run, never read into context: through the shell in Tier 1, through `augment-runner` in Tier 2. Reading or reimplementing one wastes tokens and reintroduces the bug it was written to fix. Read a script only to debug the script itself.
 
-Where a reply's own prose is the deliverable, a drafted chapter, email or summary, the writing rules in `rules/write-flow.md` bind it exactly as they bind a wiki note.
+Where a reply's own prose is the deliverable, a drafted chapter, email or summary, the writing rules in `rules/write-flow.md §Write flow: how prose is written` bind it exactly as they bind a wiki note.

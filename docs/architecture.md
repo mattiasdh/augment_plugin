@@ -14,7 +14,7 @@ augment_plugin/
 
 **Skills are the only auto-loaded layer.** A skill body is what Claude reads when the request matches its description, so it holds the procedure and names the fragments it needs. Everything below it is pulled in deliberately.
 
-**Rules bind regardless of task.** The epistemic duties, the writing rules, the freshness duty and the surfaces rule apply to every skill, so they are stated once and named rather than copied. A rule copied into two files is a rule that can fall out of step with itself.
+**Rules bind regardless of task.** The epistemic duties, the writing rules, the freshness duty and the surfaces rule apply to every skill, so they are stated once and named rather than copied. A rule copied into two files is a rule that can fall out of step with itself. Skills cite them by section, `rules/<file>.md §<heading>`, and read that section rather than the file; `rules/surfaces.md` has one section per tier (`Tier 1, the filesystem`, `Tier 2, Obsidian`, `The connector`) after `The gate`, so a session reads only the tier it is on. A test checks every citation names a heading that exists.
 
 **Reference is the contract, split by subject.** The old single file covered twelve subjects in 556 lines and every compiling operation was told to read all of it. Now `process` reads note shape and links; `answer` reads neither. The split is on subject boundaries rather than on length, so a rule sits in one place and is found by what it is about.
 
@@ -30,10 +30,12 @@ The cost of a request is the skill plus what it names, not the whole plugin.
 
 | Request | Loads |
 |---|---|
-| "what do we know about X" | `answer` and the freshness rule |
-| "capture this" | `write`, the writing rules, provenance, statuses |
+| "what do we know about X" | `answer`, the freshness rule and the hits of `vault_query.py`, never the whole `index.jsonl` |
+| "capture this" | `write`, its `references/capture.md`, the writing rules, provenance, statuses |
 | the nightly cycle | `dream`, a conductor; each phase's reference under `skills/dream/references/` only on a night the plan runs it, the judgement phases in subagents that load their own rules |
 | "remember how that connector works" | `remember` and the memory reference |
+
+**A skill body holds what every run needs; a branch lives in that skill's `references/`.** `process` keeps its duties, pre-flight and Never list and reads `references/extend.md`, `rebuild.md`, `harvest.md` or `restyle.md` for the mode in hand; `write` reads `capture.md`, `comment.md` or `correct.md`; `sweep` reads its batch format, folders, memory lane, health and quarterly references at the step that needs them; `brief` reads its calendar look-ahead and the note's shape. The body names each reference at the point it applies, and says when to read it. Descriptions are short trigger statements, at most 300 characters each.
 
 The cycle still needs most of the set over a busy night, but no longer in one context: the conductor reads its body, the night plan and the references of the phases it runs, and a quiet night skips the rest. The light operations stopped paying for the heavy one.
 

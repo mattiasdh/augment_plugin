@@ -113,7 +113,7 @@ def test_retired_names_gone():
 
 def test_skills_name_the_commands():
     t = texts()
-    dream, verify = dream_text(), t["skills/sweep/SKILL.md"]
+    dream, verify = dream_text(), "\n".join(skill_files("sweep").values())
     for cmd in ("record_rename.py", "--from-detect --auto --run", "run_marker.py", "observe.py",
                 "sweep_queue.py", "sync_source_state.py", "undo_run.py", "note_record.py"):
         assert cmd in dream, f"dream lacks {cmd}"
@@ -130,7 +130,7 @@ def test_skills_name_the_commands():
 def test_fix_round_commands_are_named():
     """Task 11 fix round: the commands built for the skills are the ones the skills follow."""
     t = texts()
-    dream, verify, surfaces = dream_text(), t["skills/sweep/SKILL.md"], t["rules/surfaces.md"]
+    dream, verify, surfaces = dream_text(), "\n".join(skill_files("sweep").values()), t["rules/surfaces.md"]
     assert "dream --next-id" in dream and "dream --id <run-id>" in dream and "log --text" in dream
     assert "--auto --run <run-id>" in dream and "--processed <date>" in dream
     assert "resolve --observation" in verify and "--restore PATH" in verify and "~~" not in verify
@@ -228,3 +228,153 @@ def test_conductor_order_and_always_run():
     phase6 = (refs / "phase-6-convergence.md").read_text(encoding="utf-8")
     assert "--anchor-list" in phase6 and "--priority-list" in phase6 and "view/relations.md" in phase6
     assert "calendar=skipped" in (refs / "phase-9-brief.md").read_text(encoding="utf-8")
+
+
+# --- lean skills, query reads, rules by section, short descriptions (cost-and-speed Task 9) --
+
+LEAN_BASE = "9977514"       # the last commit before the lean-skills split
+SIZE_TARGETS = {"dream": 6000, "sweep": 8000, "brief": 7000, "process": 7000, "write": 7000}
+LEAN = ("sweep", "brief", "process", "write")
+# Bolded rules worded differently on purpose in the lean skills, old -> new.
+LEAN_RENAMED = {
+    "2b. Work the memory lane": "Work the memory lane",
+    "1b. Settle the renames and deletions the cycle left.": "Renames and deletions the cycle left.",
+    "1. Answer the folders, then declare the sources inside them.": "Answer the folders, then declare the sources inside them.",
+    "3. Read the queue, conformance findings first. Then audit what the cycle wrote.":
+        "2. Read the queue, conformance findings first. Then audit what the cycle wrote.",
+    "4. What is left is the judgement the cycle is barred from": "What is left is the judgement the cycle is barred from",
+    "5. Confirm everything else in batch": "1. Answer the prepared decisions, every open item, in rank order.",
+    "2. Triage the inbox.": "4. Triage the inbox.",
+    "7. Close with one command": "8. Close with one command",
+}
+# Bolded spans of the old bodies dropped on purpose: (skill, span) -> why.
+LEAN_DROPPED = {}
+
+
+def skill_files(skill):
+    """A skill's body and its on-demand references, as {relative path: text}."""
+    d = ROOT / "skills" / skill
+    files = [d / "SKILL.md"] + sorted((d / "references").glob("*.md"))
+    return {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in files if p.is_file()}
+
+
+def all_skill_files():
+    out = {}
+    for d in sorted((ROOT / "skills").iterdir()):
+        if (d / "SKILL.md").is_file():
+            out.update(skill_files(d.name))
+    return out
+
+
+def description(path):
+    import yaml
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("---\n"), path
+    fm = yaml.safe_load(text.split("---\n", 2)[1])     # the frontmatter must parse as YAML
+    assert isinstance(fm.get("description"), str), path
+    return fm["description"]
+
+
+def test_size_targets():
+    over = []
+    for skill, limit in SIZE_TARGETS.items():
+        size = len((ROOT / "skills" / skill / "SKILL.md").read_bytes())
+        if size >= limit:
+            over.append(f"skills/{skill}/SKILL.md is {size} bytes, target < {limit}")
+    assert not over, "\n".join(over)
+
+
+def test_description_lengths():
+    descs = {p.parent.name: description(p) for p in sorted((ROOT / "skills").glob("*/SKILL.md"))}
+    long = [f"{k}: {len(v)}" for k, v in descs.items() if len(v) > 300]
+    assert not long, "descriptions over 300 characters:\n" + "\n".join(long)
+    total = sum(len(v) for v in descs.values())
+    assert total <= 4200, f"descriptions total {total} characters"
+
+
+def test_no_skill_reads_whole_index():
+    found = []
+    for name, text in all_skill_files().items():
+        for s, _ in sentences(text):
+            if "index.jsonl" in s and not NEGATION.search(s):
+                found.append(f"{name}: {s.strip()[:160]}")
+    assert not found, "a skill still reads index.jsonl:\n" + "\n".join(found)
+    t = all_skill_files()
+    for skill in ("answer", "discuss"):
+        body = t[f"skills/{skill}/SKILL.md"]
+        assert 'vault_query.py" <vault>' in body, f"{skill} does not read through vault_query.py"
+        assert "vault_search" in body, f"{skill} does not name the connector's search"
+
+
+CITATION = re.compile(r"`rules/([a-z-]+)\.md §([^`]+)`")
+
+
+def headings(path):
+    return {m.group(1).strip() for m in re.finditer(r"^#{1,4} (.+)$", path.read_text(encoding="utf-8"), re.M)}
+
+
+def test_rule_citations_resolve():
+    bad, bare = [], []
+    for name, text in all_skill_files().items():
+        for m in CITATION.finditer(text):
+            f = ROOT / "rules" / f"{m.group(1)}.md"
+            if not f.is_file() or m.group(2).strip() not in headings(f):
+                bad.append(f"{name}: {m.group(0)}")
+        rest = CITATION.sub("", text)
+        for m in re.finditer(r"rules/[a-z-]+\.md", rest):
+            bare.append(f"{name}: {rest[max(0, m.start() - 30):m.end() + 30]!r}")
+    assert not bad, "citations naming no heading:\n" + "\n".join(bad)
+    assert not bare, "rules cited without a section:\n" + "\n".join(bare)
+    surfaces = headings(ROOT / "rules" / "surfaces.md")
+    for h in ("The gate", "Tier 1, the filesystem", "Tier 2, Obsidian", "The connector"):
+        assert h in surfaces, f"rules/surfaces.md lacks the section {h}"
+
+
+def old_skill(skill):
+    r = subprocess.run(["git", "show", f"{LEAN_BASE}:skills/{skill}/SKILL.md"], cwd=ROOT,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        pytest.skip(f"base commit {LEAN_BASE} not available here")
+    return r.stdout
+
+
+@pytest.mark.parametrize("skill", LEAN)
+def test_no_rule_lost_in_lean_skills(skill):
+    files = skill_files(skill)
+    missing = []
+    for span in dict.fromkeys(re.findall(r"\*\*(.+?)\*\*", old_skill(skill))):
+        if (skill, span) in LEAN_DROPPED:
+            continue
+        new = LEAN_RENAMED.get(span, span)
+        if not any(f"**{new}**" in v for v in files.values()):
+            missing.append(new)
+    assert not missing, f"{skill}: bolded rules lost:\n" + "\n".join(missing)
+
+
+@pytest.mark.parametrize("skill", LEAN)
+def test_lean_skill_names_each_reference(skill):
+    files = skill_files(skill)
+    body = files[f"skills/{skill}/SKILL.md"]
+    present = {k.rsplit("/", 1)[1] for k in files if "/references/" in k}
+    assert present, f"{skill} has no references/"
+    named = set(re.findall(r"references/([a-z0-9-]+\.md)", body))
+    assert not named - present and not present - named, f"named {named}, present {present}"
+
+
+def test_carried_rulings_in_the_lean_skills():
+    t = all_skill_files()
+    sweep = "\n".join(skill_files("sweep").values())
+    desc = description(ROOT / "skills" / "sweep" / "SKILL.md")
+    assert "clear the queue of decisions" in desc and "with the person present" in desc and "backlog" not in desc
+    for word in ('sweep_queue.py" <vault> answer', "approve|reject|hold", "--channel sweep", "--rev",
+                 "pull --rebase", "conflict", 'source_write.py" <vault> set <path> augment "#held"',
+                 "sweep_close.py", "in rank order", "ranked"):
+        assert word in sweep, f"sweep lacks {word}"
+    brief = "\n".join(skill_files("brief").values())
+    assert "error:wrong-account" in brief and "weekday" not in description(ROOT / "skills" / "brief" / "SKILL.md")
+    assert "Seven days of `expired`" not in brief and "--field calendar" in brief
+    assert "writes no file" in t["skills/brief/SKILL.md"] and "render_briefing.py" in t["skills/brief/SKILL.md"]
+    assert "references/calendar.md" in t["skills/brief/SKILL.md"]
+    phase9 = t["skills/dream/references/phase-9-brief.md"]
+    assert "| head" not in phase9 and phase9.count("**9. Brief**") == 1
+    assert "connect the Microsoft 365 connector, and add it" not in (ROOT / "docs" / "scheduling.md").read_text(encoding="utf-8")

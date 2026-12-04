@@ -1,13 +1,13 @@
 ---
 name: record
-description: Save where this conversation's work stands as a session record, and pick saved work up again later from any surface. Use when the person says record, save the session, save state, handover, park this, I want to come back to this later, or at the end of a long working session they may resume; and to restore, resume or continue earlier work ("where were we on the Harbour memo", "restore R-261028-k7f3", "what did I leave open"). Also closes or parks a record. Not how a tool behaves, which is remember, and not a decision or finding about the work, which is write.
+description: Use when the person says record, save the session or state, handover, park this, or will come back later, and to restore, resume or continue earlier work ("where were we", "restore R-261028-k7f3"). Saves, reads, parks or closes a session record. Not tool behaviour (remember), nor a finding (write).
 ---
 
 # Record
 
 **A record is the handover a fresh session needs to carry on: goal, state, next steps, what was touched, and how to resume.** Read `reference/sessions.md` before the first RECORD of a conversation; it holds the shape, the key and what never goes in.
 
-Confirm the tier as `rules/surfaces.md` sets out. In Tier 1 and 2 everything below is `record_write.py`; through the connector it is `record_write`, `record_get` and `record_search`.
+Confirm the tier as `rules/surfaces.md §The gate` sets out. In Tier 1 and 2 everything below is `record_write.py`; through the connector it is `record_write`, `record_get` and `record_search`.
 
 ## Which act
 

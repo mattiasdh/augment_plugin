@@ -10,4 +10,4 @@ A critical finding is not only reported, it is analysed into a proposed fix. Whe
 
 **A failing script is recorded in the run where it fails.** When a plugin script ends in a traceback during any run, record it with `observe.py` in that same run: the script and line as `--where`, the error as `--what`, and a proposed fix with its diff when it is small as `--fix`; then work around it if a way exists and say so in the report. In Code a hook (`bug_signal.py`) says this the moment the script fails, and the runner appends it to a failed run on other surfaces.
 
-Fix at the cause rather than the symptom, per `rules/cognition.md` §6: ask why the existing rule did not hold and what else shares that cause, and prefer a check to a restatement.
+Fix at the cause rather than the symptom, per `rules/cognition.md §6. Fixing: the symptom is not the fault`: ask why the existing rule did not hold and what else shares that cause, and prefer a check to a restatement.

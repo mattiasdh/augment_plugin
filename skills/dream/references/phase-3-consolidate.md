@@ -1,6 +1,6 @@
 # Dream phase 3: consolidate and harvest
 
-Runs as: the conductor reads this reference and owns the loop: the three limits, the merge interval, the session budget and the first-batch stop below are its to keep. It hands each source to its own subagent, one after another, on the main model (decision-harvest on Sonnet), with only the per-item part: the `process` skill for the source in hand, `rules/cognition.md` §1 to §3, `reference/scope-and-index.md` and `reference/statuses.md`, and the transaction rule below.
+Runs as: the conductor reads this reference and owns the loop: the three limits, the merge interval, the session budget and the first-batch stop below are its to keep. It hands each source to its own subagent, one after another, on the main model (decision-harvest on Sonnet), with only the per-item part: the `process` skill for the source in hand (its body with `skills/process/references/extend.md`, or `skills/process/references/harvest.md` for a harvest log), `rules/cognition.md §1. Duties`, `rules/cognition.md §2. The compiler's discipline` and `rules/cognition.md §3. Failure modes`, `reference/scope-and-index.md` and `reference/statuses.md`, and the transaction rule below.
 
 **3. Consolidate.** Process sources resolving to `#to-process`, and only those, working until the session budget is reached rather than stopping at an arbitrary count. A source the person held (`#held` on its `augment:` line, or an open or held queue item naming it) is not work, and neither is an `#excluded` one.
 

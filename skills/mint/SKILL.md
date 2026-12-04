@@ -1,15 +1,15 @@
 ---
 name: mint
-description: Generate one specific wiki node the person names, a concept, entity or theme, and wire it into the graph. Use when someone asks to mint or create a note for a topic, says a concept is conspicuously missing, or wants a topic anchored deliberately rather than waiting for it to surface. Also runs unattended inside the nightly cycle when a cluster has grown around a node nobody wrote.
+description: Use when someone asks to mint or create a wiki note for a topic, says a concept, entity or theme is conspicuously missing, or wants one anchored deliberately rather than waiting for it to surface. Generates that node and wires it in; also runs nightly when a cluster grows around a node nobody wrote.
 ---
 
 # Mint
 
 **The top-down counterpart to `process`.** That skill consolidates sources bottom-up and writes whatever notes they yield; this one starts from a node the person knows should exist but that consolidation has not produced, then goes and finds the sources and the relations for it.
 
-Confirm the tier before anything else, as `rules/surfaces.md` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. Through the remote connector alone (Chat on the web or the phone) this operation cannot run, since it is built from the plugin's scripts: say so in one line and name the surfaces that can, a Claude Code session on the vault (from the Claude app too), Cowork, or Desktop Chat with the runner. In Tier 2 every script call, file operation and git step below goes through that rule's table.
+Confirm the tier before anything else, as `rules/surfaces.md §The gate` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. Through the remote connector alone (Chat on the web or the phone) this operation cannot run, since it is built from the plugin's scripts: say so in one line and name the surfaces that can, a Claude Code session on the vault (from the Claude app too), Cowork, or Desktop Chat with the runner. In Tier 2 every script call, file operation and git step below goes through `rules/surfaces.md §Tier 2, Obsidian`.
 
-Read `reference/note-shape.md` and `reference/links.md` before writing, and `rules/write-flow.md` as duties. Run the freshness check first.
+Read `reference/note-shape.md` and `reference/links.md` before writing, and the writing rules for a wiki note as duties: `rules/write-flow.md §0. What this binds`, `rules/write-flow.md §The anchors`, `rules/write-flow.md §2. Pass 1, draft` and `rules/write-flow.md §3. Pass 2, read it back against the sources`, in the one pass `rules/write-flow.md §5. When the passes and anchors run` sets. Run the freshness check first.
 
 **One trigger arrives without the person, and the cycle acts on it without asking.** Where the nightly cycle reports an oversized anchor, a content note that seven or more notes already keyword-tag and whose members hang together, the cluster is gathering around a node nobody has written. That is this skill arriving bottom-up, answered the same way as a named request. **Unattended minting softens no guard**: no source, no node, and a node that cannot pass pre-flight is reported rather than written. The autonomy is over when the node gets made, never over what may be asserted in it.
 

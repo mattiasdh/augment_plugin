@@ -1,5 +1,5 @@
 /**
- * The connector's column of the plugin's `rules/surfaces.md` table: the same file
+ * The connector's section of the plugin's `rules/surfaces.md` (The connector): the same file
  * primitives Tier 2 has through Obsidian and `augment-runner`, under the same
  * Never list, checked here in code.
  *

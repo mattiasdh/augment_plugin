@@ -1,15 +1,15 @@
 ---
 name: answer
-description: Retrieve from the vault and answer from it. Use when the person asks to find or search notes, which notes cover something, to show them what exists, what the archive knows about a topic, project or domain, or to be briefed on something, in any language. Returns either the notes themselves or a synthesised prose answer with citations and a statement of what the vault does not know. Read-only, and the correct default when a request is ambiguous. Not how Claude handled a tool, script or convention before, which is recall.
+description: Use when the person asks to find or search notes, which notes cover something, what the archive knows about a topic, project or domain, or to be briefed on it, in any language. Returns notes or a cited answer naming what the vault lacks. Read-only; the default when unsure. Not past how-to (recall).
 ---
 
 # Answer
 
 Two modes over one retrieval. **Retrieve returns notes; synthesise returns an answer.** Ask which is wanted only when the request genuinely does not say; a request for "notes on X" wants the first, "what do we know about X" the second.
 
-Confirm the tier before anything else, as `rules/surfaces.md` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through that rule's table.
+Confirm the tier before anything else, as `rules/surfaces.md §The gate` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through `rules/surfaces.md §Tier 2, Obsidian`; through the connector, through `rules/surfaces.md §The connector`, where the query is `vault_search`.
 
-Read `rules/freshness.md` and run the check before retrieving. A clone behind the vault returns results that read current: notes since changed, notes since added simply absent from the set. An answer is the failure with no downstream catch, since it leaves cited and the person acts on it.
+Read `rules/freshness.md §Freshness` and run the check before retrieving. A clone behind the vault returns results that read current: notes since changed, notes since added simply absent from the set. An answer is the failure with no downstream catch, since it leaves cited and the person acts on it.
 
 ## Duties in force
 
@@ -21,13 +21,19 @@ Read `rules/freshness.md` and run the check before retrieving. A clone behind th
 
 ## Retrieval
 
-**1. Read the index first.** `augment_wiki/index.jsonl` is one file carrying the title, type, status and sources of every note. Narrow there before opening anything: by type where the request implies one, by source where it concerns a known project, by title match, by status where currency matters.
+**1. Query first.** Rank the wiki's notes against the request's words, in any of the vault's languages, and narrow with the filters before opening anything: by type where the request implies one, by source where it concerns a known project, by status where currency matters.
 
-**2. Open only what survives the narrowing.** The index says what exists and where; the notes say what they hold. Reading the whole vault to answer a narrow question is what the index exists to prevent.
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/vault_query.py" <vault> "<words>" [--type concept|entity|theme|tension|source] [--status S] [--source <path prefix or project>] [--limit 12] [--json]
+```
 
-**Notice what has gone dormant.** An index entry's `used` field (and a `vault_search` hit's "last used") says when a note was last opened or cited. A relevant note nobody has opened in `usage.dormant_days`, or ever, is not ranked lower for it: name it in the answer as "not opened since …", because reaching back to older work is part of what retrieval is for.
+Each hit prints its path, title, type, status, last use and summary sentence. Through the connector the same query is `vault_search` (no filters); in Tier 2, `run_script vault_query`. **Never read `augment_wiki/index.jsonl` whole**: on a mature vault it is about a hundred thousand tokens, and the query answers what it was read for. A query with no hit is widened once by the script; when it then says the wiki holds nothing, that is the first gap the answer names, and the sources may still hold it (step 3).
 
-**3. Match the depth to the question, and descend into the sources for detail.** The wiki is a point of entry into the sources, not a wall around them. A general question is usually answered from the notes. A detailed one is not: it needs the sources those notes cite, and the other sources in the same context, **including the processed-but-unlinked ones**, meeting notes and how-to files that no concept was extracted from but that still hold the specifics. Reach them through the `sources` view, which lists every source under its project or library context and marks the unlinked ones. An absent wiki note means unprocessed material, not absent material, and the index shows whether the relevant sources are still `#to-process`.
+**2. Open only what survives the narrowing.** The query says what exists and where; the notes say what they hold. Reading the whole vault to answer a narrow question is what the query exists to prevent.
+
+**Notice what has gone dormant.** A hit's last use (`used` in `--json`, "last used" on a `vault_search` hit) says when a note was last opened or cited. A relevant note nobody has opened in `usage.dormant_days`, or ever, is not ranked lower for it: name it in the answer as "not opened since …", because reaching back to older work is part of what retrieval is for.
+
+**3. Match the depth to the question, and descend into the sources for detail.** The wiki is a point of entry into the sources, not a wall around them. A general question is usually answered from the notes. A detailed one is not: it needs the sources those notes cite, and the other sources in the same context, **including the processed-but-unlinked ones**, meeting notes and how-to files that no concept was extracted from but that still hold the specifics. Reach them through the `sources` view, which lists every source under its project or library context and marks the unlinked ones. An absent wiki note means unprocessed material, not absent material: a source the `sources` view does not list is unprocessed, and its own `augment:` line says whether it is still `#to-process`.
 
 **4. When the question is also about how the work was done**, a format, a convention, a procedure or a tool used before, run the memory search beside the vault search (`memory_search.py <vault> <words>`, or `memory_search` through the connector) and answer that part under its own heading, "How it was done before", naming the cards. Memory is never evidence for the rest of the answer: a card says how to work, a source says what is true, and the two are never blended into one claim.
 

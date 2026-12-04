@@ -1,6 +1,6 @@
 ---
 name: dream
-description: The nightly maintenance cycle, run unattended. Use when the person asks to run the nightly cycle or the maintenance pass, asks what needs attention or what is in the backlog, or when scheduled. Detects changed sources, rebuilds what went stale, consolidates new material, runs the checks, anchors and connects the notes it wrote, regenerates the views, and reports to the queue the weekly sweep reads. Not the weekly sweep or a review of the queue with the person, which is sweep, and not digesting particular sources on request, which is process.
+description: Use to run the nightly maintenance cycle, when scheduled, or when asked what needs attention or what is in the backlog. Unattended; detects changes, consolidates, rebuilds, converges, prepares decisions, writes the briefing. Not the sweep with the person (sweep), nor digesting set sources (process).
 ---
 
 # Dream
@@ -9,7 +9,7 @@ Unattended maintenance: a backlog consolidation and a lint pass sharing a cadenc
 
 This body conducts: it runs the scripts and hands each judgement phase to a subagent with that phase's reference.
 
-Confirm the tier first (`rules/surfaces.md`, "The gate"). Through the remote connector alone (Chat on the web or the phone) this cannot run, being built from scripts: say so in one line and name the surfaces that can (a Claude Code session on the vault, from the Claude app too; Cowork; Desktop Chat with the runner). In Tier 2 every script, file and git step goes through that rule's table. Run the freshness check and pull.
+Confirm the tier first (`rules/surfaces.md §The gate`). Through the remote connector alone (Chat on the web or the phone) this cannot run, being built from scripts: say so in one line and name the surfaces that can (a Claude Code session on the vault, from the Claude app too; Cowork; Desktop Chat with the runner). In Tier 2 every script, file and git step goes through `rules/surfaces.md §Tier 2, Obsidian`. Run the freshness check and pull.
 
 ## Duties in force
 
@@ -52,7 +52,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/run_marker.py" <vault> dream --id <run-id
 
 Agent tool, `model:` as the table says. A subagent gets its reference, `references/autonomy.md`, the vault path, the plugin root, the run id, the plan's inputs, the duties and the Never list. It returns at most 20 lines (queue items in the item form, `OBSERVE:` lines) plus the ledger lines it wrote. No Agent tool: read the reference and run the phase inline. For 3 and 4 the conductor reads the reference itself, since it owns the loop, the budget and the closing commands; each per-item subagent gets the per-item part. A subagent that errors, times out or returns no summary is a critical error: keep its ledger lines, never redo its writes inline, carry on. Report, ranking, briefing and marker always run. Writes run one at a time; only reading runs in parallel (convergence's candidates, ranking's reading). Each phase writes history as it goes, so an interrupted run resumes from the last completed item. Friction: `references/self-improvement.md`.
 
-Mechanical work belongs in code (hash comparison, counting, conformance parsing, compaction, report assembly): a model recomputing a hash is waste that can get it subtly wrong. Judgement earns its cost: extraction, deduplication, the existence check, classification, rebuilding a body from several sources, contradiction detection, where every failure mode of `rules/cognition.md` §3 lives, none a knowledge failure to look up.
+Mechanical work belongs in code (hash comparison, counting, conformance parsing, compaction, report assembly): a model recomputing a hash is waste that can get it subtly wrong. Judgement earns its cost: extraction, deduplication, the existence check, classification, rebuilding a body from several sources, contradiction detection, where every failure mode of `rules/cognition.md §3. Failure modes` lives, none a knowledge failure to look up.
 
 ## Never
 

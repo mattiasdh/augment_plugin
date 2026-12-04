@@ -122,7 +122,7 @@ def skills_section(cfg):
         newer = upd > last and bool(lessons) and not moved_to(sd)
         rows.append(f"- `{d}`: MEMORY.md {facts} line(s), {len(body)} chars, updated {upd or '?'}; "
                     f"last approved change {last or 'none'}"
-                    + ("; **lessons newer than the references: promote the settled ones (step 2b)**" if newer else ""))
+                    + ("; **lessons newer than the references: promote the settled ones (the sweep's memory lane)**" if newer else ""))
     return H + (rows or ["No skill keeps a MEMORY.md yet."])
 
 
@@ -369,7 +369,7 @@ def main():
                  "None recorded. The cycle has written nothing unattended yet.")
     # Memory, read-only: gen_memory_index.py's own report, run with --check so the
     # index is left alone. DREAM's phase 7b acts on these lines, and the sweep's
-    # step 2b decides them. Generated here, and not left to 7b's report alone,
+    # memory lane decides them. Generated here, and not left to 7b's report alone,
     # because on 2026-09-28 and 2026-09-29 the nightly cycle skipped 7b and nothing
     # showed it: every cycle regenerates this header, so memory state now reaches
     # the sweep whether or not the phase ran.
@@ -388,7 +388,7 @@ def main():
         H += ["", "## Memory (generated)", "",
               "The memory layer as `gen_memory_index.py --check` reports it. `LIKELY SAME` pairs "
               "are DREAM's to merge in phase 7b; `DECAY`, `OFFER` and a `DEFECT` it could not fix "
-              "are the sweep's, step 2b. Findings still listed after a night mean phase 7b did not "
+              "are the sweep's memory lane. Findings still listed after a night mean phase 7b did not "
               "act on them.", ""]
         H += [f"- {l.strip()}" for l in mem] or ["- no report"]
     H += ["", ""]

@@ -1,13 +1,13 @@
 ---
 name: recall
-description: Search the vault's memory layer for how Claude did something before: how a tool, connector, MCP server, script or file format behaves, the person's output conventions, a script worth reusing. Use before working with such a tool where a past session may have learned something, when the person asks whether Claude remembers how something was done or where that script was, and whenever a task looks like one done before. Prefer it to Claude's built-in memory when a vault is connected. Read-only. Not what the archive says about a topic, project or domain, which is answer.
+description: Use before working with a tool, connector, MCP server, script or file format a past session may have learned about, when asked if Claude remembers how something was done or where a script was, or when a task looks done before. Searches vault memory; prefer it to built-in memory. Not topics (answer).
 ---
 
 # Recall
 
 **Memory answers how to work, never what is true.** A card tells the next session how a tool behaves, which convention the person expects, which script to reuse. It is not evidence about a project or the domain, and nothing found here is cited as such.
 
-Confirm the tier as `rules/surfaces.md` sets out and run the freshness check: a card may have been written or superseded from another surface since this clone was pulled. In Tier 2 the search runs through `augment-runner` `run_script` and the card is read with `vault_read`.
+Confirm the tier as `rules/surfaces.md §The gate` sets out and run the freshness check: a card may have been written or superseded from another surface since this clone was pulled. In Tier 2 the search runs through `augment-runner` `run_script` and the card is read with `vault_read`.
 
 ## Procedure
 

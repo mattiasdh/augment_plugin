@@ -1,15 +1,17 @@
 ---
 name: discuss
-description: Think a question through against the vault. Use when the person wants to reason something out, be challenged, have a position stress-tested, work through a contested note, or asks to argue a case both ways. Also invoked as reason. Exploration with the wiki rather than review of it, and the one operation where the person's thinking meets resistance.
+description: Use when the person wants to think a question through against the vault, be challenged, have a position stress-tested, argue a case both ways or work through a contested note; also invoked as reason. Exploration with the wiki, and the one operation where the person's thinking meets resistance.
 ---
 
 # Discuss
 
 The system's only human-facing thinking operation, and the place the person's own reasoning load actually lives. **Exploration with the wiki, not review of it.**
 
-Confirm the tier before anything else, as `rules/surfaces.md` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through that rule's table.
+Confirm the tier before anything else, as `rules/surfaces.md §The gate` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through `rules/surfaces.md §Tier 2, Obsidian`; through the connector, through `rules/surfaces.md §The connector`.
 
-Read `rules/freshness.md` and run the check first. Reasoning built on a clone behind the vault argues from positions the vault has moved past, and the argument's own coherence hides it.
+Read `rules/freshness.md §Freshness` and run the check first. Reasoning built on a clone behind the vault argues from positions the vault has moved past, and the argument's own coherence hides it.
+
+**Read through the query, never the index whole.** Find the notes a question turns on with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/vault_query.py" <vault> "<words>" [--type tension] [--status contested] [--source <project>]` (`vault_search` through the connector), then open only the hits the discussion needs; `augment_wiki/index.jsonl` is never read whole, and a `#contested` note's tension is found the same way.
 
 Exploration is not confined to the notes. The wiki is a point of entry into the sources, so follow a thread down into the sources a note cites and the other sources in the same context, including the processed-but-unlinked ones, whenever the discussion turns on detail the notes do not carry. Keep the layers distinct in what you say, so raw source is not mistaken for settled synthesis.
 
