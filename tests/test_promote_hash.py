@@ -180,3 +180,44 @@ def test_cli(tmp_path):
     assert len(json.loads(r.stdout)) == 2
     assert run("nothing.md").returncode == 2
     assert "promoted substance" in subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True).stdout
+
+
+def _theme(n, members, title="Timber construction"):
+    body = "\n".join(f"- [[m{i}]]: Member {i}" for i in range(members)) or "(none yet)"
+    return (f"---\ngenerated:\n  by: augment/gen_themes.py\n  at: 2026-12-0{n} 03:00\ntype: \"[[theme]]\"\n---\n"
+            f"# {title}\n\nTopical anchor (CONTRACT §3). The {members} note(s) below point here "
+            "through their `keywords:` list; this list is generated, do not edit by hand.\n\n"
+            f"## Notes\n\n{body}\n")
+
+
+def test_theme_ignores_generated_notes_and_count(tmp_path):
+    p = tmp_path / "augment_wiki" / "theme" / "timber.md"
+    p.parent.mkdir(parents=True)
+    p.write_text(_theme(1, 2), encoding="utf-8")
+    first = ph.item_hash(str(p), "theme")
+    p.write_text(_theme(2, 5), encoding="utf-8")
+    assert ph.item_hash(str(p), "theme") == first
+    p.write_text(_theme(2, 0), encoding="utf-8")
+    assert ph.item_hash(str(p), "theme") == first
+    p.write_text(_theme(2, 5, title="Timber and steel construction"), encoding="utf-8")
+    assert ph.item_hash(str(p), "theme") != first
+    assert ph._infer_kind("augment_wiki/theme/timber.md") == "theme"
+    out = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path), "augment_wiki/theme/timber.md"],
+                         capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout.strip() == ph.item_hash(str(p), "theme")
+
+
+def test_theme_matches_what_gen_themes_writes(tmp_vault):
+    """The sentence dropped is the one gen_themes.py writes, member count and all."""
+    theme = tmp_vault / "augment_wiki" / "theme" / "fixture-theme.md"
+    theme.parent.mkdir(parents=True)
+    theme.write_text("---\ntype: \"[[theme]]\"\n---\n# Fixture theme\n", encoding="utf-8")
+    gen = Path(__file__).resolve().parents[1] / "scripts" / "gen_themes.py"
+    assert subprocess.run([sys.executable, str(gen), str(tmp_vault)], capture_output=True).returncode == 0
+    h0 = ph.item_hash(str(theme), "theme")
+    note = tmp_vault / "augment_wiki" / "concept" / "sample-concept.md"
+    note.write_text(note.read_text(encoding="utf-8").replace("sources:", 'keywords: ["[[fixture-theme]]"]\nsources:'),
+                    encoding="utf-8")
+    assert subprocess.run([sys.executable, str(gen), str(tmp_vault)], capture_output=True).returncode == 0
+    assert "sample-concept" in theme.read_text(encoding="utf-8")
+    assert ph.item_hash(str(theme), "theme") == h0

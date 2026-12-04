@@ -98,7 +98,7 @@ As aa's `write` step 2 does: read the destination folder's `INDEX.md` and the re
 - **`origin`**: one `augment <vault path> @ <hash>` per augment item drawn from, separated by `; `. The hash is the row's `item_hash_now` (for a decision, the last part of its key). Get it alone with:
 
   ```bash
-  python3 "$S/promote_hash.py" <vault> <path> [--kind concept|identity|memory]
+  python3 "$S/promote_hash.py" <vault> <path> [--kind concept|theme|identity|memory]
   python3 "$S/promote_hash.py" <vault> <entity path> --decisions
   ```
 

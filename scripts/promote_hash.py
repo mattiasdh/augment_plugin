@@ -4,7 +4,10 @@
 An 8-hex sha256 over the part of an item that promotion carries to aa, so the
 night's own rewrites do not read as drift:
 
-  concept   a wiki concept or theme: the body without `## Links`
+  concept   a wiki concept: the body without `## Links`
+  theme     a wiki theme: the body without `## Links`, without the `## Notes` list and the
+            member-count sentence `gen_themes.py` generates ("Topical anchor (CONTRACT §3).
+            The N note(s) below point here ..."), so a new member is not drift
   identity  a project entity (PROJECT.md): the body without `## Decisions` and `## Links`
   memory    a memory card: title, summary and body (`seen` and other counters excluded)
 
@@ -16,10 +19,11 @@ every line, blank-line runs collapsed to one, no blank lines at either end.
 The frontmatter is cut with `hash_source.body_lines`, so what counts as metadata
 is the one canonical rule.
 
-Usage: promote_hash.py <vault> <path> [--kind concept|identity|memory] [--decisions]
+Usage: promote_hash.py <vault> <path> [--kind concept|theme|identity|memory] [--decisions]
 
 `<path>` is relative to the vault (or absolute). Without `--kind` it follows the
-folder: `augment_memory/` memory, `augment_wiki/entity/` identity, else concept.
+folder: `augment_memory/` memory, `augment_wiki/entity/` identity, `augment_wiki/theme/`
+theme, else concept.
 Prints the bare hash; `--decisions` prints the entity's decision lines as JSON.
 Exit 2 when the file is missing or the arguments are wrong.
 """
@@ -28,8 +32,11 @@ import hashlib, json, os, re, sys, unicodedata
 import hash_source
 _cli.help_guard()
 
-KINDS = ("concept", "identity", "memory")
-_DROP = {"concept": ("Links",), "identity": ("Decisions", "Links")}
+KINDS = ("concept", "theme", "identity", "memory")
+_DROP = {"concept": ("Links",), "theme": ("Links", "Notes"), "identity": ("Decisions", "Links")}
+# the sentence gen_themes.py writes above `## Notes`; its count changes with every new member
+_THEME_COUNT = re.compile(r"^Topical anchor \(CONTRACT §3\)\. The \d+ note\(s\) below point here "
+                          r"through their `keywords:` list; this list is generated, do not edit by hand\.$")
 _H2 = re.compile(r"^##\s+(.*?)\s*$")
 _DECISION = re.compile(r"^-\s+(\d{4}-\d{2}-\d{2}),\s*([^:]*?):\s*(.*?)\s*(?:\[\[([^\]]*)\]\])?\s*$")
 
@@ -106,7 +113,10 @@ def item_hash(path, kind):
         title = normalise(str(fm.get("title") or ""))
         summary = normalise(str(fm.get("summary") or ""))
         return _h8("title: %s\nsummary: %s\n---\n%s" % (title, summary, body))
-    return _h8(normalise(_without(body, _DROP[kind])))
+    kept = _without(body, _DROP[kind])
+    if kind == "theme":
+        kept = "\n".join(l for l in kept.split("\n") if not _THEME_COUNT.match(l.strip()))
+    return _h8(normalise(kept))
 
 
 def _norm_inline(text):
@@ -150,6 +160,8 @@ def _infer_kind(rel):
         return "memory"
     if "entity" in parts:
         return "identity"
+    if "theme" in parts:
+        return "theme"
     return "concept"
 
 
@@ -166,7 +178,7 @@ def main(argv):
         else:
             args.append(a)
     if bad or len(args) != 2 or (kind is not None and kind not in KINDS):
-        print("usage: promote_hash.py <vault> <path> [--kind concept|identity|memory] [--decisions]",
+        print("usage: promote_hash.py <vault> <path> [--kind concept|theme|identity|memory] [--decisions]",
               file=sys.stderr)
         return 2
     vault, rel = args
