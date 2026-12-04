@@ -15,7 +15,7 @@ from _gen_util import slice_size
 WED, SUN = "2026-12-02", "2026-12-06"
 # apply_ticks first: the conductor applies the ticks before the vault phases (an approved rebuild is tonight's work)
 PHASE_KEYS = ["apply_ticks", "fold", "record", "consolidate", "rebuild", "restyle", "compact", "conformance", "convergence",
-              "memory", "rank", "report", "brief", "marker"]
+              "memory", "promote-status", "rank", "report", "brief", "marker"]
 ALWAYS = {"compact", "conformance", "convergence", "report", "brief", "marker"}
 NEW_ID = "notes/10-19 Practice/renamed-source.md"
 BACKLOG = "notes/10-19 Practice/unread-source.md"
@@ -99,7 +99,7 @@ def test_output_keys_are_exact(tmp_repo_vault):
 def test_full_day_runs_everything(tmp_repo_vault):
     result = plan(tmp_repo_vault, date=SUN)
     assert result["full"] is True
-    assert running(result) == set(PHASE_KEYS)
+    assert running(result) == set(PHASE_KEYS) - {"promote-status"}
     assert "full night (sun)" in result["phases"]["consolidate"]["why"]
 
 
@@ -113,7 +113,7 @@ def test_full_day_is_a_config_value(tmp_repo_vault):
 def test_force_full(tmp_repo_vault):
     result = plan(tmp_repo_vault, "--force-full")
     assert result["full"] is True
-    assert running(result) == set(PHASE_KEYS)
+    assert running(result) == set(PHASE_KEYS) - {"promote-status"}
     assert result["phases"]["fold"]["why"].startswith("--force-full")
 
 

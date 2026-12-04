@@ -35,7 +35,7 @@ class firing on every note cannot bury the rest; findings are never collapsed.
     ("ce dossier", "la présentation") instead of its subject, WRITE_FLOW §3
   - WRITE_FLOW section reference (advisory): a `WRITE_FLOW §N` pointing at a
     section that does not exist, the residue of a renumbering never re-pointed
-  - queue integrity (advisory): a `CV-`/`MB-`/`SL-`/`RM-` id that `verify-queue.md`
+  - queue integrity (advisory): a `CV-`/`MB-`/`SL-`/`RM-`/`PR-` id that `verify-queue.md`
     carried at HEAD and carries nowhere now, so an item was dropped by an edit
     rather than ruled on (SWEEP step 5)
   - aliases (defect when not a list of plain names; advisory when an alias no longer
@@ -363,7 +363,7 @@ def main():
             now = open(qp, encoding="utf-8").read() if os.path.exists(qp) else ""
             ap = os.path.join(ROOT, "augment_wiki/verify-queue.archive.md")   # a resolved item moves here
             now += open(ap, encoding="utf-8").read() if os.path.exists(ap) else ""
-            id_re = re.compile(r"\b(?:CV|MB|SL|RM)-(?:\d{4}-\d{2}-\d{2}|\d{6})-\d+\b")
+            id_re = re.compile(r"\b(?:CV|MB|SL|RM|PR)-(?:\d{4}-\d{2}-\d{2}|\d{6})-\d+\b")
             gone = sorted(set(id_re.findall(was.stdout)) - set(id_re.findall(now)))
             if gone:
                 advisories.append(

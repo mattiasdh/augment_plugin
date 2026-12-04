@@ -36,12 +36,43 @@ path found: record it with `promote_record.py move`, `to` given) or `decision-ch
 decision line matches; renamed sources are followed, see `promote_plan.py`). Each carries a
 `reason`. `promote_plan.py` shows the same rows in a promotion run.
 
-    python3 promote_status.py <vault> [--aa <clone>] [--fetch] [--dry-run] [--json]
+    python3 promote_status.py <vault> [--aa <clone>] [--fetch] [--dry-run] [--json] [--queue]
+    python3 promote_status.py <vault> --room [--json]
+    python3 promote_status.py <vault> --candidate ITEM --aa-path A [--key K] --why TEXT [--date D]
 
 Text output: one line per change (`merged`, `closed`), an `unreachable` line when a part
 could not be read, one `drift` line per pair, then one `attention` line per pair needing it.
 `--json` prints the whole result. Exit 0, 2 on a usage error, 3 when the ledger refuses a
 transition.
+
+**Queue** (`--queue`, the night's script phase `promote-status`, design §7). After the status
+above, each drift pair and each needs-attention pair that has no live (open or held) `PR-`
+item becomes a prepared queue item of type `PR` (never a gate), through `sweep_queue.add_item`:
+
+  - drift: `recommendation` approve when the change touches promoted substance, hold when it is
+    only whitespace or typo-scale. The size heuristic reads the augment diff between the version
+    the pair was last promoted from (`git show <vault_commit>:<item>`) and the file now,
+    whitespace collapsed: identical is whitespace-only (hold); else the characters that differ
+    (difflib opcodes, the larger side of each) are counted, and at most `TYPO_CHARS` (15)
+    characters in at most `TYPO_EDITS` (2) edits is typo-scale (hold); anything larger, or an old
+    version git cannot give, is approve. `on-approve` is `promote_record.py . queue --item I
+    --aa-path A [--key K]`, `on-reject` is the same with `hold ... --hash <hash now>`, so the same
+    version is not offered again and a later change is.
+  - needs attention: `moved` is approve with `on-approve` `promote_record.py . move --item OLD
+    --aa-path A --to NEW`; `item-missing` and `decision-changed` need a conversation, so the item
+    has no `on-approve` (not tickable: answered in a sweep, the work done, then `resolve`) and
+    recommendation hold; their `on-reject` is `none`.
+  - `signals` `age=<days since the pair's last line> blocks=no settles=1`.
+  - Linked pairs are never queued. At most `CAP_PER_WEEK` (3) new `PR-` items per ISO week in
+    total, counted from the live queue and its archive by the date in the id, drift first, then
+    attention; the rest wait (reported as `deferred`). A pair `declined` is never drift.
+
+`--queue` exits 0 when aa or GitLab is unreachable (the `unreachable` line is the report); only a
+refused ledger transition exits 3. `--room` prints the slots the week still has. `--candidate`
+adds one promotion candidate (the night's rank subagent, `skills/dream/references/rank.md`): refused
+(exit 3, nothing written) when the cap is spent, when the pair already has any record (declined
+included: never offered again unless a sweep reopens it, `promote_record.py queue`) or a live `PR-`
+item; `on-approve` is `queue`, `on-reject` is `decline`.
 
 Importable: `status(vault, aa_clone=None, api=None, fetch=False, dry_run=False) -> dict(merged,
 closed, still_open, drift, needs_attention, unreachable)`; `condition(vault, e, ...)` gives one
@@ -50,13 +81,14 @@ request as a dict with a `state` (or the state string) and raises on any failure
 is `gitlab_api`.
 """
 import _cli
-import argparse, json, os, re, shutil, subprocess, sys, urllib.request
+import argparse, datetime, difflib, json, os, re, shutil, subprocess, sys, urllib.request
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
 import promote_hash
 import promote_plan
 import promote_record
+import sweep_queue as sq
 
 PROJECT_API = "projects/architectesassoc%2Faa/merge_requests/{iid}"
 API = "https://gitlab.com/api/v4/" + PROJECT_API
@@ -264,6 +296,186 @@ def status(vault, aa_clone=None, api=None, fetch=False, dry_run=False):
             "needs_attention": attention, "unreachable": "; ".join(problems) or None}
 
 
+CAP_PER_WEEK = 3
+TYPO_CHARS, TYPO_EDITS = 15, 2
+PR_ID = re.compile(r"\bPR-(\d{6})-\d+\b")
+_ASK = "Queue it for the next promote session, or hold this version."
+
+
+def _week(day):
+    c = day.isocalendar()
+    return (c[0], c[1])
+
+
+def week_used(vault, day=None):
+    """How many `PR-` items were added in the ISO week of `day`, from the live queue and its archive."""
+    day = day or datetime.date.today()
+    ids = {m.group(0) for m in PR_ID.finditer(sq.Queue.read(vault).render() + "\n" + sq.archive_text(vault))}
+    n = 0
+    for i in ids:
+        yy, mm, dd = (int(i[3 + k:5 + k]) for k in (0, 2, 4))
+        try:
+            n += _week(datetime.date(2000 + yy, mm, dd)) == _week(day)
+        except ValueError:
+            pass
+    return n
+
+
+def week_room(vault, day=None):
+    return max(0, CAP_PER_WEEK - week_used(vault, day))
+
+
+def _queued_labels(vault):
+    """The text of the live `PR-` items (open, held, pending), where a pair's label is looked for."""
+    return "\n".join(i.first for i in sq.live_entries(vault) if i.first.lstrip("- ").startswith("PR-"))
+
+
+def _qtext(label):
+    return label.replace("|", "/")
+
+
+def size_of_change(old, new):
+    """(kind, chars, edits): `same` (whitespace only), `typo` or `substance`; see the module doc."""
+    if old is None or new is None:
+        return "substance", None, None
+    a, b = " ".join(old.split()), " ".join(new.split())
+    if a == b:
+        return "same", 0, 0
+    ops = [o for o in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if o[0] != "equal"]
+    chars = sum(max(i2 - i1, j2 - j1) for _, i1, i2, j1, j2 in ops)
+    return ("typo" if chars <= TYPO_CHARS and len(ops) <= TYPO_EDITS else "substance"), chars, len(ops)
+
+
+def _old_text(vault, e):
+    try:
+        commit = ledger.promotion_state(vault)[e["id"]].get("vault_commit")
+    except KeyError:
+        commit = None
+    return promote_plan._git(vault, "show", f"{commit}:{e['item']}") if commit else None
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _cmd(script, *words):
+    return f'python3 "${{CLAUDE_PLUGIN_ROOT}}/scripts/{script}.py" . ' + " ".join(words)
+
+
+def _pair_args(e):
+    out = ["--item", e["item"], "--aa-path", e["aa_path"]]
+    if e.get("key"):
+        out += ["--key", "'" + e["key"] + "'"]
+    return out
+
+
+def _age(vault, e, day):
+    try:
+        last = ledger.promotion_state(vault)[e["id"]].get("date")
+        return max(0, (day - datetime.date.fromisoformat(str(last)[:10])).days)
+    except (KeyError, ValueError):
+        return 0
+
+
+def _drift_item(vault, e):
+    kind, chars, edits = size_of_change(_old_text(vault, e) if not e.get("key") else None,
+                                        _read(os.path.join(vault, e["item"])))
+    if kind == "same":
+        rec, why = "hold", "only whitespace changed since it was last promoted"
+    elif kind == "typo":
+        rec, why = "hold", f"typo-scale change ({chars} characters in {edits} edit(s)) since it was last promoted"
+    else:
+        rec, why = "approve", ("it changed since it was last promoted" if chars is None else
+                               f"{chars} characters changed in {edits} edit(s) since it was last promoted")
+    pair = _pair_args(e)
+    return dict(text=f"drift: {_label(e)} changed in augment", ask=_ASK, recommendation=rec, reason=why,
+                on_approve=[_cmd("promote_record", "queue", *pair)],
+                on_reject=[_cmd("promote_record", "hold", *pair, "--hash", e["item_hash_now"])])
+
+
+def _attention_item(vault, e):
+    base = dict(text=f"attention: {_label(e)}: {e['reason']}")
+    if e["status"] == "moved":
+        return dict(base, ask="Record the move, or leave it.", recommendation="approve",
+                    reason="the item was moved, exactly one new place fits",
+                    on_approve=[_cmd("promote_record", "move", *_pair_args(e), "--to", e["to"])],
+                    on_reject=["none"])
+    return dict(base, ask="Answer in a sweep: say what became of the item, then resolve.",
+                recommendation="hold", reason=f"{e['status']}: this needs a conversation, not a tick",
+                on_reject=["none"])
+
+
+def queue_items(vault, result, day=None, dry_run=False):
+    """Queue the drift and attention pairs of a `status` result within the weekly cap.
+
+    Returns {"added": [(id, label)], "deferred": n, "already": n}; with `dry_run` nothing is
+    written and the ids are None."""
+    vault = str(vault)
+    day = day or datetime.date.today()
+    room = week_room(vault, day)
+    have = _queued_labels(vault)
+    added, deferred, already = [], 0, 0
+    todo = [("drift", d) for d in result["drift"]] + [("attention", a) for a in result["needs_attention"]]
+    for kind, e in todo:
+        if e.get("state") == "linked":
+            continue
+        label = _label(e)
+        if _qtext(label) in have:
+            already += 1
+            continue
+        if room <= 0:
+            deferred += 1
+            continue
+        spec = (_drift_item if kind == "drift" else _attention_item)(vault, e)
+        iid = None
+        if not dry_run:
+            sig = f"age={_age(vault, e, day)} blocks=no settles=1"
+            iid = sq.add_item(vault, "PR", spec.pop("text"), spec.pop("ask"), day, signals=sig, **spec)
+        added.append((iid, label))
+        room -= 1
+    return {"added": added, "deferred": deferred, "already": already}
+
+
+class CandidateRefused(Exception):
+    pass
+
+
+def add_candidate(vault, item, aa_path, why, key=None, day=None):
+    """One promotion candidate as a prepared `PR` item; `CandidateRefused` (nothing written) when the cap
+    is spent, the pair has any record (declined: never again) or has a live `PR-` item."""
+    vault = str(vault)
+    day = day or datetime.date.today()
+    item = promote_record.norm_path(item, "--item")
+    aa_path = promote_record.norm_path(aa_path, "--aa-path")
+    pid = promote_record.pair_id(aa_path, item, key)
+    known = ledger.promotion_state(vault).get(pid)
+    if known:
+        raise CandidateRefused(f"{pid} already has a record ({known.get('state')}); a declined pair is not offered again")
+    e = {"item": item, "aa_path": aa_path, "key": key}
+    if _qtext(_label(e)) in _queued_labels(vault):
+        raise CandidateRefused(f"{_label(e)} is already a live PR item")
+    if week_room(vault, day) <= 0:
+        raise CandidateRefused(f"the cap of {CAP_PER_WEEK} PR items this week is spent")
+    if key:
+        now = key.split("|")[2] if key.count("|") == 2 else None
+    else:
+        path = os.path.join(vault, item)
+        now = promote_hash.item_hash(path, promote_plan.hash_kind(item)) if os.path.isfile(path) else None
+    if not now:
+        raise CandidateRefused(f"{item} cannot be hashed (not on disk, or a malformed --key)")
+    pair = _pair_args(e) + ["--hash", now]
+    return sq.add_item(vault, "PR", f"candidate: {_label(e)}: {why}",
+                       "Queue it for the next promote session, or decline it for good.", day,
+                       recommendation="approve", reason=why,
+                       on_approve=[_cmd("promote_record", "queue", *pair)],
+                       on_reject=[_cmd("promote_record", "decline", *pair)],
+                       signals="age=0 blocks=no settles=1")
+
+
 def _label(e):
     return e["item"] + (f" [{e['key']}]" if e.get("key") else "") + f" -> {e['aa_path']}"
 
@@ -275,18 +487,51 @@ def main(argv=None):
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument("--dry-run", action="store_true", dest="dry_run")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--queue", action="store_true")
+    ap.add_argument("--room", action="store_true")
+    ap.add_argument("--candidate", metavar="ITEM")
+    ap.add_argument("--aa-path", dest="aa_path")
+    ap.add_argument("--key")
+    ap.add_argument("--why")
+    ap.add_argument("--date")
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
     try:
+        day = datetime.date.fromisoformat(args.date) if args.date else None
+    except ValueError:
+        print("promote_status.py: --date must be YYYY-MM-DD", file=sys.stderr)
+        return 2
+    if args.room:
+        room = week_room(args.vault, day)
+        print(json.dumps({"room": room, "cap": CAP_PER_WEEK}) if args.json else str(room))
+        return 0
+    if args.candidate:
+        if not args.aa_path or not args.why:
+            print("promote_status.py: --candidate needs --aa-path and --why", file=sys.stderr)
+            return 2
+        try:
+            print(add_candidate(args.vault, args.candidate, args.aa_path, args.why, args.key, day))
+        except CandidateRefused as e:
+            print(f"promote_status.py: {e}", file=sys.stderr)
+            return 3
+        except (promote_record.PromotionError, sq.QueueError, sq.Refused) as e:
+            print(f"promote_status.py: {e}", file=sys.stderr)
+            return 2
+        return 0
+    try:
         r = status(args.vault, args.aa, fetch=args.fetch, dry_run=args.dry_run)
+        q = queue_items(args.vault, r, day, dry_run=args.dry_run) if args.queue else None
+    except (sq.QueueError, sq.Refused) as e:
+        print(f"promote_status.py: {e}", file=sys.stderr)
+        return 3
     except promote_record.PromotionError as e:
         for p in e.problems:
             print(f"promote_status.py: {p}", file=sys.stderr)
         return e.code
     if args.json:
-        print(json.dumps(r, ensure_ascii=False, indent=1))
+        print(json.dumps(dict(r, queued=q) if q else r, ensure_ascii=False, indent=1))
         return 0
     for e in r["merged"]:
         print(f"merged\t{_label(e)}")
@@ -298,6 +543,11 @@ def main(argv=None):
         print(f"drift\t{_label(d)}\t{d['item_hash'] or '(never promoted)'} -> {d['item_hash_now']}")
     for a in r["needs_attention"]:
         print(f"attention\t{_label(a)}\t{a['status']}: {a['reason']}")
+    if q:
+        for iid, label in q["added"]:
+            print(f"queued\t{iid or '(dry run)'}\t{label}")
+        if q["deferred"]:
+            print(f"deferred\t{q['deferred']} pair(s) wait for next week (cap {CAP_PER_WEEK} a week)")
     return 0
 
 

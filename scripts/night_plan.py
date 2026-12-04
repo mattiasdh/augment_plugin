@@ -17,7 +17,7 @@ decided it. `--json` prints exactly
 `report_inputs` holds what the always-run report should carry and no phase needs (empty when
 there is none). The phases are in this order, the conductor's: apply_ticks (ticks apply before the
 vault phases, so an approved rebuild is tonight's work), fold, record, consolidate, rebuild, restyle,
-compact, conformance, convergence, memory, rank, report, brief, marker. A phase's `why`
+compact, conformance, convergence, memory, promote-status, rank, report, brief, marker. A phase's `why`
 names the evidence (`3 drift, 1 rename`), or says what was not found.
 
 Each phase wakes on one input, and a night that has none of them skips it:
@@ -59,6 +59,11 @@ Each phase wakes on one input, and a night that has none of them skips it:
                  date and is seen only through the three. The queue as it stands when the plan
                  runs is what is read: items the night's own phases add are not yet there, so
                  the conductor runs the plan again just before it ranks.
+    promote-status  `promote.aa_clone` is set in config.yaml (a script phase, no model: the conductor
+                 runs `promote_status.py <vault> --aa <clone> --queue`, with `--fetch` only when the
+                 clone folder exists; `why` says which). Runs on every night, full or quiet, and
+                 not at all when promotion is not configured, a full night included. It never fails
+                 a night: unreachable aa or missing credentials are one report line.
     compact, conformance, convergence, report, brief, marker    always. Convergence draws
                  `convergence.slice` candidates (default 7).
 
@@ -85,7 +90,7 @@ from detect_changes import nfc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PHASES = ("apply_ticks", "fold", "record", "consolidate", "rebuild", "restyle", "compact", "conformance", "convergence",
-          "memory", "rank", "report", "brief", "marker")
+          "memory", "promote-status", "rank", "report", "brief", "marker")
 ALWAYS = ("compact", "conformance", "convergence", "report", "brief", "marker")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 BRIEFINGS = "augment_wiki/view/briefings"
@@ -527,6 +532,13 @@ def plan(vault, date, force_full=False):
         else:
             rank_skip = f"queue unchanged since ranking-{day:%Y%m%d}"
 
+    pr = cfg.get("promote") if isinstance(cfg.get("promote"), dict) else {}
+    clone = str(pr.get("aa_clone") or "").strip()
+    if clone:
+        path = clone if os.path.isabs(clone) else os.path.join(vault, clone)
+        wake("promote-status", "promote configured: drift and attention, merge state with --fetch" if os.path.isdir(path)
+             else f"promote configured: drift and attention; no clone at {clone}, merge state skipped")
+
     consolidate_skip = f"nothing unruled in the backlog ({ruled})" if ruled else "no unprocessed #to-process source"
     skips = {
         "fold": "no pending connector or usage files",
@@ -536,6 +548,7 @@ def plan(vault, date, force_full=False):
         "restyle": "no restyle queue pending",
         "memory": mem_skip,
         "apply_ticks": "no tick to apply",
+        "promote-status": "promote is not configured (no promote.aa_clone)",
         "rank": rank_skip or "queue unchanged",
     }
     out = {}
@@ -544,8 +557,8 @@ def plan(vault, date, force_full=False):
             why = f"always, slice {slice_size(cfg)}" if ph == "convergence" else "always"
             out[ph] = {"run": True, "why": why}
         elif ph in found:
-            out[ph] = {"run": True, "why": f"{full_why}; {found[ph]}" if full else found[ph]}
-        elif full:
+            out[ph] = {"run": True, "why": f"{full_why}; {found[ph]}" if full and ph != "promote-status" else found[ph]}
+        elif full and ph != "promote-status":
             out[ph] = {"run": True, "why": f"{full_why}; {skips[ph]}"}
         else:
             out[ph] = {"run": False, "why": skips[ph]}

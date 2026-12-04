@@ -407,7 +407,7 @@ def run_marker(vault, op, ran, **fields):
 
 # ---- queue ids ----
 
-QUEUE_TYPES = ("Q", "CV", "MB", "RM", "SL")
+QUEUE_TYPES = ("Q", "CV", "MB", "RM", "SL", "PR")   # PR: a promotion to aa; not a gate
 GATE_TYPES = ("CV", "MB", "RM", "SL")
 # New ids are <TYPE>-YYMMDD-n; the legacy forms Q-MMDD-n and <TYPE>-YYYY-MM-DD-n stay valid.
 _DAY = r"(?:\d{4}-\d{2}-\d{2}|\d{6}|\d{4})"

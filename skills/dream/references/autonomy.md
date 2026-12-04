@@ -15,7 +15,7 @@ Deletion is available to neither.
 A phase subagent does not write the queue: it returns each item as one line of its summary, and the conductor adds it in the report phase, so no two writers touch the queue at once (the ranking subagent's prepared lines, `rank.md`, are the one exception):
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> add --type Q|CV|MB|RM|SL --text "<finding>" --ask "<proposed action>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> add --type Q|CV|MB|RM|SL|PR --text "<finding>" --ask "<proposed action>"
 ```
 
 **One item is at most two lines and carries an id**, as `<ID> | the finding, in one sentence | the proposed action`. This is the rule the report breaks most often, and the failure compounds: a finding written as a paragraph cannot be scanned, so it is not decided, so it is carried to the next sweep, until the queue outgrows the sweep's own time budget. The narrative belongs in history, which is the permanent record. A subagent returns `<TYPE> | finding | action`; the id is the one `add` prints.

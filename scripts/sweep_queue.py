@@ -8,7 +8,7 @@ four unresolved items). Resolved items leave the live tail for
 `augment_wiki/verify-queue.archive.md`, append-only, newest last; the live tail keeps open,
 held and pending-rebuild items, the System observations that are not struck, and the latest run log.
 
-    python3 sweep_queue.py <vault> add --type Q|CV|MB|RM|SL --text TEXT --ask ACTION [--date YYYY-MM-DD]
+    python3 sweep_queue.py <vault> add --type Q|CV|MB|RM|SL|PR --text TEXT --ask ACTION [--date YYYY-MM-DD]
             [--recommendation approve|hold|reject --reason WHY] [--on-approve CMD]... [--on-reject CMD|none]...
             [--signals "age=<days> blocks=<yes|no> settles=<n>"]
     python3 sweep_queue.py <vault> update ID [--text] [--ask] [--recommendation] [--reason] [--on-approve]... [--on-reject]... [--signals] [--date]
@@ -43,7 +43,7 @@ recommendation, one `on-approve:` line per command (or the one line `queue for r
 history of answers (`_queue_items.py` gives the syntax). A command has the one form
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py" <args...>`, `<name>` one of
 apply_keywords, apply_aliases, dismiss_pairs, record_rename, note_record, source_write,
-memory_write (never sweep_queue itself: a nested queue command would wait on its parent's lock); anything else (a shell operator, `$`, a backtick, another
+memory_write, promote_record (never sweep_queue itself: a nested queue command would wait on its parent's lock); anything else (a shell operator, `$`, a backtick, another
 script) is refused with exit 2. `rev:` carries `actions=<digest>` of the on-approve and
 on-reject lines as written, so a hand edit is caught. `update` changes what answering does
 only while the item is open and unanswered since its latest reopening, and bumps `rev`;
