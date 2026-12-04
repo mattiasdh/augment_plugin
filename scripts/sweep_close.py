@@ -23,7 +23,13 @@ no marker, never half a close:
     matched no defect is reported and not recorded.
  3. `sweep_queue.py archive`: resolved queue items leave the live queue for the archive.
  4. The set to stage is computed now (see 6). When it is empty the sweep wrote nothing the
-    plugin owns: exit 0, "nothing to commit", no marker, no commit.
+    plugin owns: exit 0, "nothing to commit", no marker, no commit. One exception, with
+    `--id`: a sweep that committed each answer as it went leaves nothing to stage, yet it
+    happened, so when an answer on channel `sweep` is recorded in the queue (live or archive)
+    dated on or after the last `sweep_run`/`verify_run` marker's day, the marker is written
+    and committed anyway. Answers on channel `tick` never count. Without `--id`, or with no
+    such answer, the rule above stands. (The answers carry a date, not a time, so a second
+    close on the day of the last marker counts that day's answers again: one extra marker.)
  5. The `sweep_run` marker (`ledger.run_marker` + `ledger.append`: id `sweep-run-<date>`, or
     exactly `--id RUN_ID`, the id the sweep fixed with `run_marker.py <vault> sweep --next-id`
     and stamped on its writes, refused before anything runs when malformed (exit 2) or already in
@@ -198,6 +204,21 @@ def settle(defects, accepts):
             used.add(a)
             accepted.append({"defect": d, "reason": split_accept(a)[1]})
     return unaccepted, accepted, [a for a in accepts if a not in used]
+
+
+def sweep_answers_since_marker(vault):
+    """How many answers on channel `sweep` the queue (live items and the archive) records dated on or
+    after the last sweep marker's day; every one when the ledger holds no marker."""
+    import sweep_queue as SQ
+    import _queue_items as qi
+    since = ""
+    for _, e in ledger._jsonl(os.path.join(vault, ledger.HISTORY)):
+        if isinstance(e, dict) and e.get("kind") in ledger.SWEEP_KINDS:
+            since = str(e.get("ran", ""))[:10]
+    blocks = [b for s in SQ.Queue.read(vault).sections if s.name not in (SQ.OBS, SQ.RUNLOG) for b in s.blocks()]
+    blocks += SQ.parse_blocks(SQ.archive_text(vault).split("\n"))
+    return sum(1 for b in blocks if b.id
+               for a in qi.Item(b.lines).answers() if a["channel"] == "sweep" and a["date"] >= since)
 
 
 # ---- steps 6 and 7: commit and push ----
@@ -522,8 +543,12 @@ def main(argv=None):
         return 1
     if not stage:
         say_left(left)
-        say("nothing to commit: the sweep wrote nothing the plugin owns, so there is no marker and no commit.")
-        return 0
+        answered = sweep_answers_since_marker(vault) if args.run_id is not None else 0
+        if not answered:
+            say("nothing to commit: the sweep wrote nothing the plugin owns, so there is no marker and no commit.")
+            return 0
+        say(f"nothing left to stage, but {answered} sweep answer(s) are recorded since the last sweep marker: "
+            "writing the marker for them.")
 
     today = datetime.date.today()
     fields = {"summary": args.summary}

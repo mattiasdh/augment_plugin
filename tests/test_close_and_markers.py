@@ -726,6 +726,54 @@ def test_close_with_a_fresh_sweep_id_on_a_day_that_has_a_verify_marker(closable)
     assert r.returncode == 2 and "run_marker.py <vault> sweep --next-id" in r.stdout + r.stderr
 
 
+def _answer_and_commit(v, channel, verdict="hold", date=None):
+    """Add a queue item, answer it on `channel`, and commit the way a sweep does after each answer."""
+    iid = run("sweep_queue.py", v, "add", "--type", "Q", "--text", f"{channel} item", "--ask", "Say.", check=True).stdout.strip()
+    extra = ["--date", date] if date else []
+    run("sweep_queue.py", v, "answer", iid, verdict, "--channel", channel, *extra, check=True)
+    run("gen_verify_queue.py", v, check=True)
+    git(v, "add", "-A")
+    git(v, "commit", "-q", "-m", f"answer {iid}")
+    return iid
+
+
+def test_close_id_writes_the_marker_for_sweep_answers_even_with_nothing_to_stage(closable):
+    assert close(closable, "--no-push").returncode == 0
+    first = [m["id"] for m in markers(closable)]
+    _answer_and_commit(closable, "sweep")
+    head = git(closable, "rev-parse", "HEAD").strip()
+    rid = run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip()
+    r = close(closable, "--no-push", "--id", rid)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [m["id"] for m in markers(closable)] == first + [rid]
+    assert "sweep answer" in r.stdout and git(closable, "rev-parse", "HEAD").strip() != head   # the marker is committed
+    # without --id the close keeps its old behaviour: nothing staged, no marker
+    _answer_and_commit(closable, "sweep")
+    r = close(closable, "--no-push")
+    assert r.returncode == 0 and "nothing to commit" in r.stdout.lower() and len(markers(closable)) == len(first) + 1
+
+
+def test_close_id_ignores_tick_answers_and_answers_before_the_last_marker(closable):
+    assert close(closable, "--no-push").returncode == 0
+    n = len(markers(closable))
+    _answer_and_commit(closable, "tick")
+    _answer_and_commit(closable, "sweep", date="2026-01-02")          # answered before the last marker
+    rid = run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip()
+    head = git(closable, "rev-parse", "HEAD").strip()
+    r = close(closable, "--no-push", "--id", rid)
+    assert r.returncode == 0 and "nothing to commit" in r.stdout.lower(), r.stdout + r.stderr
+    assert len(markers(closable)) == n and git(closable, "rev-parse", "HEAD").strip() == head
+
+
+def test_close_id_empty_sweep_with_no_answers_writes_no_marker(closable):
+    assert close(closable, "--no-push").returncode == 0
+    n = len(markers(closable))
+    rid = run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip()
+    r = close(closable, "--no-push", "--id", rid)
+    assert r.returncode == 0 and "nothing to commit" in r.stdout.lower()
+    assert len(markers(closable)) == n
+
+
 def test_close_merge_refused_by_a_dirty_file_does_not_advise_abort(closable, tmp_path):
     obs = closable / ".obsidian" / "workspace.json"
     obs.parent.mkdir()

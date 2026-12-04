@@ -58,7 +58,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/undo_run.py" <vault> <run-id> [--only slu
 
 **7. Report health and offer a challenge**: read `references/health.md`. At the first sweep of a quarter, also read `references/quarterly.md`.
 
-**8. Close with one command**: it regenerates, checks, archives, marks the run (`sweep_run`), then commits and pushes what the plugin wrote; a body-edited note is left for the person. On a defect it stops: fix it, or carry it with the person's reason. An empty sweep gets no marker or commit.
+**8. Close with one command**: it regenerates, checks, archives, marks the run (`sweep_run`), then commits and pushes what the plugin wrote; a body-edited note is left for the person. A defect stops it: fix it, or carry it with the person's reason. A sweep that answered items gets a marker even if each answer was committed already; an empty one gets none.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_close.py" <vault> --summary "<one line>" --id <run-id> --trailer "<attribution line>" [--accept-defect '<defect> -- <reason>']
