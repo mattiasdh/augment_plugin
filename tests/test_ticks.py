@@ -377,6 +377,26 @@ def test_failed_command_is_not_retried_every_night(tmp_vault):
     assert statuses(apply(tmp_vault)) == ["APPLIED"] and calls(tmp_vault)[-1] == ["--fixed"]
 
 
+def test_a_stored_command_the_allowlist_refuses_is_recorded_so_it_is_not_retried_every_night(tmp_vault, monkeypatch):
+    import _queue_items as qi
+    import sweep_queue as sq
+    nested = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" . log --text x'
+    with monkeypatch.context() as m:                                      # an item stored under an older, wider allowlist
+        m.setattr(qi, "ALLOWED_SCRIPTS", qi.ALLOWED_SCRIPTS + ("sweep_queue",))
+        item = sq.add_item(str(tmp_vault), "CV", "a-note with b-note", "Tag or dismiss.", recommendation="approve",
+                           reason="same mechanism", on_approve=[nested], on_reject=["none"], signals="age=2 blocks=yes settles=1")
+    briefing(tmp_vault, MON, [tick(item, 1, "x")])
+    r = apply(tmp_vault)
+    assert statuses(r) == ["FAILED"] and "one of apply_keywords" in r.stdout, r.stdout
+    assert re.search(r"\(sweep_queue\): approve failed\*\* tick r1\. .*refused", queue_text(tmp_vault))
+    assert item in queue_text(tmp_vault)                                  # still open: nothing ran
+    for _ in range(2):
+        assert statuses(apply(tmp_vault)) == ["FAILED-EARLIER"]           # reported once, then not retried
+    # answering it in a sweep names the refusal too,
+    r = q(tmp_vault, "answer", item, "approve", "--channel", "sweep", check=False)
+    assert r.returncode == 1 and "one of apply_keywords" in r.stderr
+
+
 def test_busy_queue_is_retried_not_settled(tmp_vault, monkeypatch):
     mod = load("apply_ticks")
     item = add(tmp_vault)

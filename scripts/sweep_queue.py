@@ -941,7 +941,12 @@ def answer_item(vault, item_id, verdict, channel, rev=None, day=None, note=None,
             try:
                 qi.check_command(cmd, "command")
             except qi.CommandRefused as err:
-                raise QueueError(f"{item_id}: {err}; nothing ran (re-prepare it with update)")
+                # recorded like a failed command, so a tick that meets it is reported once (FAILED-EARLIER after)
+                item.record(qi.failure_stamp(day, verdict, channel, r, cmd, "was refused", _tail(str(err))))
+                _replace_block(sec, block, item.render())
+                q.write(vault)
+                raise CommandFailed(f"{item_id}: {err}; nothing ran, the refusal is recorded on the item "
+                                    "(re-prepare it with update)")
         failure = run_commands(vault, commands, timeout, log, lock) if commands else None
         if commands:                               # a command may have written the queue: read it again
             q = Queue.read(vault)
