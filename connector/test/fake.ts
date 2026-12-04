@@ -109,7 +109,7 @@ export const SEARCH = JSON.stringify({
   notes: [
     { id: "augment_wiki/concept/pace-layering.md", title: "Pace layering orders change by speed", type: "concept", kind: "model", status: "#current",
       aliases: ["tempolagen"], keywords: ["shearing-layers"], summary: "Fast layers learn, slow layers remember.", sources: ["notes/40_LIBRARY/Pace layering.md"] },
-    { id: "augment_wiki/concept/belgian-reuse-channels.md", title: "Belgium's material-reuse channels", type: "concept", kind: "model", status: "#current",
+    { id: "augment_wiki/concept/regional-reuse-channels.md", title: "Regional material-reuse channels", type: "concept", kind: "model", status: "#current",
       aliases: ["réemploi", "hergebruik"], keywords: [], summary: "Rotor and Opalis list reuse dealers.", sources: [] },
   ],
   sources: [

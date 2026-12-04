@@ -135,7 +135,7 @@ export const TOOLS: Tool[] = [
   {
     name: "skill_memory_get",
     description: "At the start of a skill's run (its Preflight), read that skill's own memory: the lessons earlier runs learned about doing its work (tool behaviour, version gaps, errors and workarounds, the person's conventions for its output). Kept in the vault beside the skill's references, so it reaches every surface whether or not the skill is loaded. Apply it; where it is newer than the skill's references, it wins until the weekly sweep reconciles them.",
-    inputSchema: { type: "object", required: ["skill"], properties: { skill: str("The skill's folder name, as its SKILL.md names it, e.g. archicad-tapir-ifc.") } },
+    inputSchema: { type: "object", required: ["skill"], properties: { skill: str("The skill's folder name, as its SKILL.md names it, e.g. client-socials.") } },
     async run(a, ctx) { return skillmem.get(ctx.repo, String(a.skill ?? ""), { kv: ctx.kv, now: ctx.now() }); },
   },
   {

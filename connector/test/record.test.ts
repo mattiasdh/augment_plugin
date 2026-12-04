@@ -92,7 +92,7 @@ describe("session records", () => {
     const name = readdirSync(join(d, "augment_sessions")).find((n) => n.startsWith("R-"))!;
     const id = name.slice(0, 13);
     expect(name).toBe(record.fileOf(id, "Harbour: energy memo").split("/")[1]);
-    expect(record.slug("Élia : métré Sapinette, het plan van de toren 2026 en meer")).toBe("elia-metre-sapinette-plan-toren-2026");
+    expect(record.slug("Acme : métré Harbour, het plan van de toren 2026 en meer")).toBe("acme-metre-harbour-plan-toren-2026");
     const py = readFileSync(join(d, "augment_sessions", name), "utf-8");
     const [pfm, pbody] = [{ id, title: "Harbour: energy memo", status: "open", project: "301 Harbour", surface: "code", session_id: "cse_1",
       session_url: "https://claude.ai/code/session_1", created: NOW, updated: NOW, records: 1, by: BY }, BODY];

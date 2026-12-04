@@ -139,19 +139,19 @@ describe("the connector's section of surfaces.md", () => {
 
   it("edits a skill reference once, with its CHANGELOG line, in one commit", async () => {
     const repo = repoWith({
-      "notes/ASSETS/skills/aa-socials/references/VOICE.md": "Never write journey.\nUse figures.\n",
-      "notes/ASSETS/skills/aa-socials/CHANGELOG.md": "# aa-socials changelog\n\nIntro.\n\n- 2026-10-02: moved into the vault.\n",
+      "notes/ASSETS/skills/client-socials/references/VOICE.md": "Never write journey.\nUse figures.\n",
+      "notes/ASSETS/skills/client-socials/CHANGELOG.md": "# client-socials changelog\n\nIntro.\n\n- 2026-10-02: moved into the vault.\n",
     });
     const n = repo.commits.length;
-    await expect(w.edit(repo, { path: "notes/ASSETS/skills/aa-socials/references/VOICE.md", old: "Use figures.", new: "Use figures, with their source." }, "2026-10-03", BY))
+    await expect(w.edit(repo, { path: "notes/ASSETS/skills/client-socials/references/VOICE.md", old: "Use figures.", new: "Use figures, with their source." }, "2026-10-03", BY))
       .rejects.toThrow(/CHANGELOG line/);
-    expect(await w.edit(repo, { path: "notes/ASSETS/skills/aa-socials/references/VOICE.md", old: "Use figures.", new: "Use figures, with their source.", changelog: "figures carry their source" }, "2026-10-03", BY))
+    expect(await w.edit(repo, { path: "notes/ASSETS/skills/client-socials/references/VOICE.md", old: "Use figures.", new: "Use figures, with their source.", changelog: "figures carry their source" }, "2026-10-03", BY))
       .toMatch(/with its CHANGELOG line/);
     expect(repo.commits.length).toBe(n + 1);
-    expect(repo.files.get("notes/ASSETS/skills/aa-socials/references/VOICE.md")!.text).toBe("Never write journey.\nUse figures, with their source.\n");
-    expect(repo.files.get("notes/ASSETS/skills/aa-socials/CHANGELOG.md")!.text)
-      .toBe("# aa-socials changelog\n\nIntro.\n\n- 2026-10-03: figures carry their source (references/VOICE.md)\n- 2026-10-02: moved into the vault.\n");
-    await expect(w.edit(repo, { path: "notes/ASSETS/skills/aa-socials/references/VOICE.md", old: "absent", new: "x", changelog: "c" }, "2026-10-03", BY)).rejects.toThrow(/not in/);
+    expect(repo.files.get("notes/ASSETS/skills/client-socials/references/VOICE.md")!.text).toBe("Never write journey.\nUse figures, with their source.\n");
+    expect(repo.files.get("notes/ASSETS/skills/client-socials/CHANGELOG.md")!.text)
+      .toBe("# client-socials changelog\n\nIntro.\n\n- 2026-10-03: figures carry their source (references/VOICE.md)\n- 2026-10-02: moved into the vault.\n");
+    await expect(w.edit(repo, { path: "notes/ASSETS/skills/client-socials/references/VOICE.md", old: "absent", new: "x", changelog: "c" }, "2026-10-03", BY)).rejects.toThrow(/not in/);
     await expect(w.edit(repo, { path: "notes/40_LIBRARY/a.md", old: "a", new: "b" }, "2026-10-03", BY)).rejects.toThrow(/append-only/);
   });
 

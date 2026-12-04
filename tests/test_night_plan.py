@@ -427,8 +427,8 @@ def test_removing_the_hold_releases_the_source(tmp_repo_vault):
 def test_an_item_naming_the_path_in_split_spans_holds_the_source(tmp_repo_vault):
     sub = tmp_repo_vault / "notes/10-19 Practice/Fire"
     sub.mkdir()
-    (sub / "AR incendie Structure.md").write_text("# AR\n\nInvented.\n", encoding="utf-8")
-    add_item(tmp_repo_vault, "2026-12-01", text="the folder `notes/10-19 Practice/Fire/` and the file `AR incendie Structure.md`: read or leave")
+    (sub / "Structure guide sample.md").write_text("# AR\n\nInvented.\n", encoding="utf-8")
+    add_item(tmp_repo_vault, "2026-12-01", text="the folder `notes/10-19 Practice/Fire/` and the file `Structure guide sample.md`: read or leave")
     assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
 
 

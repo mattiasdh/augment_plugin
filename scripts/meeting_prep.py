@@ -8,7 +8,7 @@ Matching, title first:
   1. the event's subject (and location) against each project folder's number and name and
      its wiki note's title and aliases (`project_names` in gen_briefing.py);
   2. only when the title names no project, the attendees' email domains against the domains
-     declared in `briefing.project_domains` ({"235 Sapinette": [client.be]}), then those
+     declared in `briefing.project_domains` ({"235 Example Project": [client.be]}), then those
      found in each project's own notes (the person's own domains, `briefing.own_domains`,
      and public mail providers left out). Domains are used for matching and never output.
 
@@ -76,7 +76,7 @@ def project_files(root, folder_prefix):
 
 def match_title(text, projects):
     """The project whose number or name the text carries; None when none does, or when two
-    projects tie (a bare "Elia" names several)."""
+    projects tie (a bare client name names several)."""
     t = " " + re.sub(r"[^\w]+", " ", text.lower()) + " "
     scored = []
     for p in projects:
@@ -112,7 +112,7 @@ def domain_index(root, projects, own, cfg_domains=None):
             for d in {m.lower() for m in EMAIL.findall(text)}:
                 if d not in PUBLIC and not any(d == o or d.endswith("." + o) for o in own):
                     idx[d][p["folder"]] += 1
-    # Declared in config.yaml (briefing.project_domains: {"235 Sapinette": [client.be]}): outweighs the notes.
+    # Declared in config.yaml (briefing.project_domains: {"235 Example Project": [client.be]}): outweighs the notes.
     for folder, doms in ((cfg_domains or {}).items()):
         for d in doms or []:
             idx[str(d).lower().lstrip("@")][str(folder)] += 100
