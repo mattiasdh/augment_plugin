@@ -215,3 +215,16 @@ def test_rank_reference_contract():
             assert "scripts/sweep_queue.py\"" not in line.split("--on-", 1)[1], line
     phase6 = next((DREAM / "references").glob("phase-6-*.md")).read_text(encoding="utf-8")
     assert "convergence.slice" in phase6 and "default 7" in phase6
+
+
+def test_conductor_order_and_always_run():
+    """Fix round 1: census and regenerate always run; the marker precedes the briefing; mints on the main model."""
+    body = (DREAM / "SKILL.md").read_text(encoding="utf-8")
+    assert "Phases 2 and 7 are not in the plan and always run" in body
+    assert body.index("Close the run with its marker") < body.index("The briefing subagent")
+    assert "critical error" in body and "MINT" in body and "`mint` skill" in body
+    refs = DREAM / "references"
+    assert "always runs" in (refs / "phase-7-regenerate.md").read_text(encoding="utf-8")
+    phase6 = (refs / "phase-6-convergence.md").read_text(encoding="utf-8")
+    assert "--anchor-list" in phase6 and "--priority-list" in phase6 and "view/relations.md" in phase6
+    assert "calendar=skipped" in (refs / "phase-9-brief.md").read_text(encoding="utf-8")

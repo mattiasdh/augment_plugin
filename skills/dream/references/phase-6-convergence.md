@@ -1,6 +1,13 @@
 # Dream phase 6: enrichment (anchoring, convergence, aliases)
 
-Runs as: one subagent on Sonnet, every night. Reads `reference/links.md` and `reference/views-and-hubs.md`. The work it cannot settle comes back in its summary as queue items for the conductor to add.
+Runs as: one subagent on Sonnet, every night. Reads `reference/links.md` and `reference/views-and-hubs.md`. The work it cannot settle comes back in its summary as queue items for the conductor to add. It compiles no note: a node a cluster deserves comes back as a line `MINT | <member notes> | <proposed node>`, and the conductor hands those to a subagent on the main model with the `mint` skill.
+
+Its candidates come from the relations script, run from the vault root; the view it writes is `augment_wiki/view/relations.md`, whose lanes cap their display, so read the lists from the script:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_relations.py" <vault> --anchor-list
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_relations.py" <vault> --priority-list
+```
 
 **6. Enrichment.** The work that benefits from running while nobody is waiting.
 
@@ -8,7 +15,7 @@ Runs as: one subagent on Sonnet, every night. Reads `reference/links.md` and `re
 
 **Convergence overlay.** The relations view ranks unlinked pairs into a reproducible candidate net, and `reference/links.md` governs what any of them may become. What this phase decides is how much of the net a cycle works and which verdicts it writes rather than reports.
 
-The pass runs every cycle and what bounds it is **the slice, `convergence.slice` items (default 7)**, drawn in a fixed order of precedence; `config.yaml` sets `convergence.slice`, and `gen_relations.py` draws that many. **Oversized anchors first, then clusters, before any pair is judged**: where a content note is already keyword-tagged by seven or more notes that hang together, read the members rather than their scores, because the cosine says these notes sit near each other and only reading says what they sit near. Then mint the missing node, split the overloaded note into its claim plus a bare anchor, or leave it. Minting is autonomous and the sourcing rule does not relax for it; splitting is queued, because it rewrites a note that already says something; and the absorption a mint implies is queued, because absorbing a tag is a removal. A cluster, one note carrying three or more of the slice's pairs, is an anchor question answered before the pairs it would absorb, which are then not also judged.
+The pass runs every cycle and what bounds it is **the slice, `convergence.slice` items (default 7)**, drawn in a fixed order of precedence; `config.yaml` sets `convergence.slice`, and `gen_relations.py` draws that many. **Oversized anchors first, then clusters, before any pair is judged**: where a content note is already keyword-tagged by seven or more notes that hang together, read the members rather than their scores, because the cosine says these notes sit near each other and only reading says what they sit near. Then mint the missing node, split the overloaded note into its claim plus a bare anchor, or leave it. Minting is autonomous (here a `MINT` line; the main-model subagent compiles the node) and the sourcing rule does not relax for it; splitting is queued, because it rewrites a note that already says something; and the absorption a mint implies is queued, because absorbing a tag is a removal. A cluster, one note carrying three or more of the slice's pairs, is an anchor question answered before the pairs it would absorb, which are then not also judged.
 
 **Then the priority lane to exhaustion**, every candidate touching a note compiled in the last week, pairs before memberships, strongest first. Freshly processed material is where a proposal is worth most, because the person can still judge it against a source they remember, and where the ranking serves it worst, since a note compiled today enters a net of hundreds and sorts on cosine like any other. Read the full lane from the script rather than the view, which caps its display for readability.
 
@@ -36,4 +43,4 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/apply_aliases.py" <vault> --from-file <ba
 
 List them in the applied-writes section like any other unattended write.
 
-**Also in this phase**: near-duplicate detection queued as merge candidates; contradiction detection proposing a tension note; the decay lane, read after phase 7 when the overlay has today's rebuilds in it, queued as removal proposals rather than applied; chronic rebuild, notes recompiling every cycle, queued as split candidates; unstable synthesis, notes whose body changes materially without their sources changing, exempt under a restyle marker; and the counts of undeclared sources and of sources that produced nothing, a rising figure in the latter being evidence the consolidation is not earning its keep.
+**Also in this phase**: near-duplicate detection queued as merge candidates; contradiction detection proposing a tension note; the decay lane, read from the overlay phase 7 regenerated last night (tonight's rebuilds reach it tomorrow), queued as removal proposals rather than applied; chronic rebuild, notes recompiling every cycle, queued as split candidates; unstable synthesis, notes whose body changes materially without their sources changing, exempt under a restyle marker; and the counts of undeclared sources and of sources that produced nothing, a rising figure in the latter being evidence the consolidation is not earning its keep.

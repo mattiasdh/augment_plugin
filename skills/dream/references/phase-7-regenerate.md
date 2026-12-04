@@ -1,6 +1,6 @@
 # Dream phase 7: regenerate
 
-Runs as: the conductor, by script. No model. Reads `reference/views-and-hubs.md`.
+Runs as: the conductor, by script, every night: the night plan does not list this phase, and it always runs, since the views, the search index, the skill packages, the record index and the sources' state lines must reflect the night whatever woke. No model. Reads `reference/views-and-hubs.md`.
 
 **7. Regenerate.** The index is already current, so this phase only rebuilds the hubs, views and theme bodies from it: the views first, then each theme's member list from the keyword back-references, then the hubs. All of it is mechanical and overwrites its output wholesale, so a hand edit to a hub, a view or a theme body does not survive. Theme notes are never created or deleted here, since minting and retiring a theme are curation decisions; the script only refills the bodies of themes that exist. A view is written even when empty, so its link never dangles. Last, write the search index the connector and any file-less search read, `gen_search.py <vault>`, so a note's new aliases and today's rebuilds are searchable from the phone by morning, and rebuild the upload packages of skills kept in the vault, `package_skill.py <vault> --all`, so a rule changed through the connector during the day is in its package by morning (`reference/skills.md`); name any rebuilt package in the report, since the person uploads it. Rewrite the session-record index, `record_write.py <vault> index`, so a record written by an older connector is listed too.
 
