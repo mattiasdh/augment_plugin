@@ -754,7 +754,12 @@ def test_close_id_writes_the_marker_for_sweep_answers_even_with_nothing_to_stage
 
 
 def test_close_id_ignores_tick_answers_and_answers_before_the_last_marker(closable):
+    import datetime
+    today = datetime.date.today().isoformat()
     assert close(closable, "--no-push").returncode == 0
+    # a marker from before the `answers` field: it covers by day
+    ledger.append(str(closable), [{"id": f"sweep-run-{today}z", "kind": "sweep_run", "ran": f"{today} 08:00"}])
+    commit(closable, "an earlier sweep")
     n = len(markers(closable))
     _answer_and_commit(closable, "tick")
     _answer_and_commit(closable, "sweep", date="2026-01-02")          # answered before the last marker
@@ -772,6 +777,37 @@ def test_close_id_empty_sweep_with_no_answers_writes_no_marker(closable):
     r = close(closable, "--no-push", "--id", rid)
     assert r.returncode == 0 and "nothing to commit" in r.stdout.lower()
     assert len(markers(closable)) == n
+
+
+def test_a_marker_covers_its_answers_so_a_second_close_the_same_day_adds_none(closable):
+    assert close(closable, "--no-push").returncode == 0
+    n = len(markers(closable))
+    iid = _answer_and_commit(closable, "sweep")
+    r = close(closable, "--no-push", "--id", run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip())
+    assert r.returncode == 0, r.stdout + r.stderr
+    (_, *later) = markers(closable)
+    assert len(later) == n and later[-1]["answers"] == [{"id": iid, "date": later[-1]["ran"][:10], "rev": 1}]
+    # the same day, nothing answered since: no second marker, and the ledger stays as it was
+    lines = ledger_lines(closable)
+    r = close(closable, "--no-push", "--id", run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip())
+    assert r.returncode == 0 and "nothing to commit" in r.stdout.lower()
+    assert ledger_lines(closable) == lines and len(markers(closable)) == n + 1
+    # a new answer after it is covered by the next marker alone
+    iid2 = _answer_and_commit(closable, "sweep")
+    r = close(closable, "--no-push", "--id", run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip())
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(markers(closable)) == n + 2
+    assert [a["id"] for a in markers(closable)[-1]["answers"]] == [iid2]
+
+
+def test_a_close_with_something_to_stage_records_the_answers_it_covers(closable):
+    iid = _answer_and_commit(closable, "sweep")
+    assert close(closable, "--no-push").returncode == 0
+    (m,) = markers(closable)
+    assert [a["id"] for a in m["answers"]] == [iid]
+    # ... so a later --id close with nothing new to stage does not count them again
+    r = close(closable, "--no-push", "--id", run("run_marker.py", closable, "sweep", "--next-id", check=True).stdout.strip())
+    assert r.returncode == 0 and "nothing to commit" in r.stdout.lower() and len(markers(closable)) == 1
 
 
 def test_close_merge_refused_by_a_dirty_file_does_not_advise_abort(closable, tmp_path):

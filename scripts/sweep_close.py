@@ -26,10 +26,11 @@ no marker, never half a close:
     plugin owns: exit 0, "nothing to commit", no marker, no commit. One exception, with
     `--id`: a sweep that committed each answer as it went leaves nothing to stage, yet it
     happened, so when an answer on channel `sweep` is recorded in the queue (live or archive)
-    dated on or after the last `sweep_run`/`verify_run` marker's day, the marker is written
+    that no earlier `sweep_run`/`verify_run` marker covers, the marker is written
     and committed anyway. Answers on channel `tick` never count. Without `--id`, or with no
-    such answer, the rule above stands. (The answers carry a date, not a time, so a second
-    close on the day of the last marker counts that day's answers again: one extra marker.)
+    such answer, the rule above stands. A marker lists the answers it covers in `answers:
+    [{"id", "date", "rev"}]` (a marker without the field, an older one, covers those dated before
+    its day), so a second close on the same day counts only an answer made since the first.
  5. The `sweep_run` marker (`ledger.run_marker` + `ledger.append`: id `sweep-run-<date>`, or
     exactly `--id RUN_ID`, the id the sweep fixed with `run_marker.py <vault> sweep --next-id`
     and stamped on its writes, refused before anything runs when malformed (exit 2) or already in
@@ -206,19 +207,33 @@ def settle(defects, accepts):
     return unaccepted, accepted, [a for a in accepts if a not in used]
 
 
-def sweep_answers_since_marker(vault):
-    """How many answers on channel `sweep` the queue (live items and the archive) records dated on or
-    after the last sweep marker's day; every one when the ledger holds no marker."""
+def uncovered_sweep_answers(vault):
+    """The answers on channel `sweep` the queue (live items and the archive) records that no earlier
+    sweep marker covers, as [{"id", "date", "rev"}] in queue order.
+
+    A marker covers the answers listed in its `answers` field. One written before that field existed
+    covers by day: answers dated before its day are covered, those on or after it are not."""
     import sweep_queue as SQ
     import _queue_items as qi
-    since = ""
+    covered, since = set(), ""
     for _, e in ledger._jsonl(os.path.join(vault, ledger.HISTORY)):
         if isinstance(e, dict) and e.get("kind") in ledger.SWEEP_KINDS:
-            since = str(e.get("ran", ""))[:10]
+            if isinstance(e.get("answers"), list):
+                covered |= {(a.get("id"), a.get("date"), a.get("rev")) for a in e["answers"] if isinstance(a, dict)}
+            else:
+                since = str(e.get("ran", ""))[:10]
     blocks = [b for s in SQ.Queue.read(vault).sections if s.name not in (SQ.OBS, SQ.RUNLOG) for b in s.blocks()]
     blocks += SQ.parse_blocks(SQ.archive_text(vault).split("\n"))
-    return sum(1 for b in blocks if b.id
-               for a in qi.Item(b.lines).answers() if a["channel"] == "sweep" and a["date"] >= since)
+    out, seen = [], set()
+    for b in blocks:
+        if not b.id:
+            continue
+        for a in qi.Item(b.lines).answers():
+            key = (b.id, a["date"], a["rev"])
+            if a["channel"] == "sweep" and a["date"] >= since and key not in covered and key not in seen:
+                seen.add(key)
+                out.append({"id": b.id, "date": a["date"], "rev": a["rev"]})
+    return out
 
 
 # ---- steps 6 and 7: commit and push ----
@@ -536,6 +551,7 @@ def main(argv=None):
         say("sweep_close: stopped before writing a marker: the queue archive failed:\n" + tail(r))
         return 1
 
+    answers = uncovered_sweep_answers(vault)
     stage, left = plan(vault)               # before the marker: a refusal or an empty set must not leave one
     locks = [p for p in stage if is_lock(p)]
     if locks:
@@ -543,15 +559,14 @@ def main(argv=None):
         return 1
     if not stage:
         say_left(left)
-        answered = sweep_answers_since_marker(vault) if args.run_id is not None else 0
-        if not answered:
+        if not (args.run_id is not None and answers):
             say("nothing to commit: the sweep wrote nothing the plugin owns, so there is no marker and no commit.")
             return 0
-        say(f"nothing left to stage, but {answered} sweep answer(s) are recorded since the last sweep marker: "
+        say(f"nothing left to stage, but {len(answers)} sweep answer(s) are not covered by a sweep marker yet: "
             "writing the marker for them.")
 
     today = datetime.date.today()
-    fields = {"summary": args.summary}
+    fields = {"summary": args.summary, "answers": answers}
     if accepted:
         fields["accepted_defects"] = accepted
     try:
