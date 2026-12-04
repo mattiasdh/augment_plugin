@@ -36,7 +36,8 @@ printed per tick that needed a decision, `<STATUS> <id> r<rev> (briefing <date>)
     WOULD-APPLY     `--dry-run` only: the tick would be applied
 
 A tick already reflected in the item's recorded answers (same date, revision, channel tick) is
-skipped without a line. `--json` prints the same decisions as a JSON list of
+skipped without a line; one whose mark the owner has since changed reports
+`IGNORED ... already applied as <verdict>` (nothing runs twice). `--json` prints the same decisions as a JSON list of
 `{status, id, rev, date, verdict, message}` instead. Exit 0 whatever the decisions; 1 when
 `<vault>` is not a vault.
 
@@ -140,6 +141,15 @@ def reflected(item, tick):
     return any(a["date"] == day and a["rev"] == tick["rev"] and a["channel"] == "tick" for a in item.answers())
 
 
+def applied_as(item, tick):
+    """The verdict the item recorded for this tick's (date, revision, channel tick); None when it recorded none."""
+    day = tick["date"].isoformat()
+    for a in item.answers():
+        if a["date"] == day and a["rev"] == tick["rev"] and a["channel"] == "tick":
+            return a["verdict"]
+    return None
+
+
 def failed_earlier(item, tick):
     """True when a failure of this (date, revision) is recorded on the item."""
     rx = re.compile(_FAILED.format(date=tick["date"].isoformat(), rev=tick["rev"]))
@@ -172,6 +182,9 @@ def decide(vault, tick, dry_run=False):
     if item is None:
         return "SKIPPED", "the item is not in the queue (live or archive)"
     if reflected(item, tick):
+        was = applied_as(item, tick)
+        if was != tick["verdict"]:                  # the owner changed the mark after it was applied
+            return "IGNORED", f"already applied as {was}; the mark now reads {tick['verdict']}, answer it in a sweep to change it"
         return None
     if failed_earlier(item, tick):
         return "FAILED-EARLIER", "a failure for this tick is recorded on the item; answer it in a sweep"

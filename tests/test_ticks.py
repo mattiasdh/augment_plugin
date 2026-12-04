@@ -530,3 +530,14 @@ def test_not_tickable_reads_the_newest_ranking_on_or_before_the_briefing(tmp_vau
     ranking_for(tmp_vault, TUE, [{"id": item, "rev": 1, "tickable": False}])
     r = apply(tmp_vault)
     assert statuses(r) == ["SKIPPED"] and "not tickable" in r.stdout and calls(tmp_vault) == []
+
+
+def test_a_changed_mark_on_an_item_already_applied_is_reported_not_silent(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "x")])
+    assert statuses(apply(tmp_vault)) == ["APPLIED"]
+    assert apply(tmp_vault).stdout.strip() == ""                                                   # the same mark again: nothing to say
+    briefing(tmp_vault, MON, [tick(item, 1, "-")])                                                 # the owner changes his mind in the old briefing
+    r = apply(tmp_vault)
+    assert statuses(r) == ["IGNORED"] and f"IGNORED {item} r1 (briefing {MON}) reject: already applied as approve" in r.stdout
+    assert calls(tmp_vault) == [["--approved"]]                                                    # nothing run twice

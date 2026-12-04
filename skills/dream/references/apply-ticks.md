@@ -11,6 +11,6 @@ The owner ticks the "Your three" lines of a morning briefing in Obsidian (`[x]` 
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/apply_ticks.py" <vault>
    ```
 
-3. Commit what it wrote (`verify-queue.md`, `verify-queue.archive.md`, and whatever the approved commands changed) and push straight away, so the vault never holds an applied tick the remote does not know. A push rejected here is re-pulled and pushed, never forced.
+3. Commit what it wrote (`verify-queue.md`, `verify-queue.archive.md`, and whatever the approved commands changed) and push straight away, so the vault never holds an applied tick the remote does not know. A push rejected here is re-pulled and pushed, never forced. A rebase conflict in the queue (`verify-queue.md`), its archive or the ledger: stop, name the item id in the report, and never resolve it by hand; abort the rebase and leave the item for a sweep.
 
-Carry its lines into the report: `APPLIED` under what the cycle wrote, and `FAILED`, `CHANGED`, `SUPERSEDED` and `SKIPPED` with their reasons, since each is a tick the person made that did not take. `RETRY` (a sweep held the queue lock) and `FAILED-EARLIER` are one line each; an item `SETTLED` already is not reported again.
+Carry its lines into the report: `APPLIED` under what the cycle wrote, and `FAILED`, `CHANGED`, `SUPERSEDED`, `IGNORED` (the owner changed a mark on an item already applied) and `SKIPPED` with their reasons, since each is a tick the person made that did not take. `RETRY` (a sweep held the queue lock) and `FAILED-EARLIER` are one line each; an item `SETTLED` already is not reported again.
