@@ -26,7 +26,7 @@ One run may carry several items. By default one run opens one merge request; whe
    python3 "$S/promote_status.py" <vault> --aa "$AA" --fetch
    ```
 
-   It moves `proposed` pairs to `merged` (the aa file on `origin/main` carries the recorded `origin` hash) or `closed` (the MR was closed unmerged), and lists drift: `merged` pairs whose augment item changed since. Use `--dry-run` to see the transitions without writing them, `--json` to read them. An unreachable aa skips the merge part with one line; drift is still listed. Offer the drift to mdh as items to promote in this run.
+   It moves `proposed` pairs to `merged` (the aa file on `origin/main` carries the recorded `origin` hash, or GitLab says merged) or `closed` (the MR was closed unmerged), and lists drift: `merged` or `held` pairs whose augment item changed since the promoted version and since any held version. Its `needs_attention` list names pairs whose item is missing, has moved (record the move, step 1) or whose decision line changed, each with a reason: show them to mdh before planning. Use `--dry-run` to see the transitions without writing them, `--json` to read them. An unreachable aa skips the merge part with one line; drift is still listed. Offer the drift to mdh as items to promote in this run.
 
 3. **No argument: the queued records.** List the pairs in state `queued`:
 
@@ -37,7 +37,7 @@ One run may carry several items. By default one run opens one merge request; whe
    Each record's `item` (with `#decisions` when it carries a `key`) is an item for the plan. When mdh asks to queue a pair for later instead of promoting it now:
 
    ```bash
-   python3 "$S/promote_record.py" <vault> queue --item <item> --aa-path <aa path> [--key <decision key>]
+   python3 "$S/promote_record.py" <vault> queue --item <item> --aa-path <aa path> [--key '<decision key>']
    ```
 
 ## 1. Plan
@@ -56,20 +56,20 @@ Read-only. One row per (item, aa file) pair, with `status`:
 | `aa-changed` | Stop. Show `aa_diff` beside `augment_diff`; mdh folds the aa change in or drops the update |
 | `aa-superseded` | Stop as for `aa-changed`, and say the card's `aa_state`; never reactivate it |
 | `aa-missing` | Report it; record `closed` only when mdh confirms the card is gone |
-| `mr-open` | Do not stack a new MR; offer to update the open MR's branch, or to wait |
+| `mr-open` | Do not stack a new MR; offer to update the open MR's branch (step 6, "mr-open"), or to wait |
 | `item-missing` | Report the item and its `candidates`; never guess which one was meant |
 | `decision-changed` | Show the same-date `candidates`; mdh confirms which line is the promoted decision |
 
 **A move first.** When a row carries `move`, tell mdh and record it before anything else:
 
 ```bash
-python3 "$S/promote_record.py" <vault> move --item <move.item> --aa-path <move.aa_path> --to <move.to> [--key <key>]
+python3 "$S/promote_record.py" <vault> move --item <move.item> --aa-path <move.aa_path> --to <move.to> [--key '<key>']
 ```
 
 A closed card after mdh confirms it is gone from aa:
 
 ```bash
-python3 "$S/promote_record.py" <vault> closed --item <item> --aa-path <aa path> [--key <key>]
+python3 "$S/promote_record.py" <vault> closed --item <item> --aa-path <aa path> [--key '<key>']
 ```
 
 ## 2. Read aa's format, from the clone
@@ -132,8 +132,19 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' && ec
 - **Older Python**: do not run them. Push, rely on aa's CI, and tell mdh the checks run there only.
 - **Never `build_digest.py`**, whatever a check suggests: it writes `aa_plugin/digest.md` inside the core plugin. aa's non-blocking job reports the trailing digest.
 
+Write the MR description (`references/mr-description.md`) to a file outside the clone, `DESC=$(mktemp)`, before the push: it is checked with the files.
+
+**The last check, immediately before the push.** aa's `build_index.py` and `validate.py` fixes, and every answer applied in step 5, change the files after the first check. So stage the final files, then run `promote_check.py` once more on the staged files and on the MR description text:
+
 ```bash
 git -C "$AA" add <files>
+FILES=$(git -C "$AA" diff --cached --name-only --diff-filter=AMR)
+(cd "$AA" && python3 "$S/promote_check.py" $FILES "$DESC" --vault <vault> --json)
+```
+
+A new finding goes through `references/check.md` steps 3 and 4 before anything is pushed; after any change, stage and run this check again. Only then commit and push:
+
+```bash
 git -C "$AA" commit -m "Promote <what> from augment"
 git -C "$AA" push -u origin "$BR" \
   -o merge_request.create \
@@ -143,33 +154,58 @@ git -C "$AA" push -u origin "$BR" \
 
 The push output prints the merge request link (`remote: View merge request for …: https://gitlab.com/architectesassoc/aa/-/merge_requests/<iid>`). **Report the MR only from that output**, and keep the IID it ends in. When the output holds no link, say no MR was opened, and stop before recording.
 
-Set the description (`references/mr-description.md`) with `glab mr update <iid> -R architectesassoc/aa --description "$(cat <file>)"` or the GitLab API when either is available; otherwise print it for mdh to paste.
+Set the description from `$DESC`, the text just checked, with `glab mr update <iid> -R architectesassoc/aa --description "$(cat "$DESC")"` or the GitLab API when either is available; otherwise print it for mdh to paste.
+
+### mr-open: update the open MR's branch
+
+When the plan says `mr-open` and mdh chooses to update that MR rather than wait, the update goes on the MR's own branch, never a new MR. Its source branch is in the MR (`glab mr view <iid> -R architectesassoc/aa`, or `source_branch` from the GitLab API):
+
+```bash
+BR=<the MR's source branch>
+git -C "$AA" fetch origin main "$BR"
+git -C "$AA" switch -C "$BR" "origin/$BR"
+# apply the update to the drafted files in $AA (steps 4 and 5, from the branch's version of the card)
+```
+
+Run aa's `build_index.py` and `validate.py` as above (Python 3.10 or later), and fix what they report. Then the same last check, on the final staged files and the updated description, immediately before the push:
+
+```bash
+git -C "$AA" add <files>
+FILES=$(git -C "$AA" diff --cached --name-only --diff-filter=AMR)
+(cd "$AA" && python3 "$S/promote_check.py" $FILES "$DESC" --vault <vault> --json)
+git -C "$AA" commit -m "Update the promotion of <what> from augment"
+git -C "$AA" push origin "$BR"
+```
+
+Update the description from `$DESC` as above, then record as step 7 does, with the same `--mr` and `--mr-iid` (a `proposed` pair may be proposed again).
 
 ## 7. Record
+
+**The item is committed first.** `vault_commit` must name the promoted version, so before recording, `git -C <vault> status --porcelain -- <item>` must print nothing; if it prints anything, commit the item first as the working agreements say, then record.
 
 For each promoted pair, with the blob of the pushed file:
 
 ```bash
 BLOB=$(git -C "$AA" rev-parse "HEAD:<aa path>")
-python3 "$S/promote_record.py" <vault> propose --item <item> --aa-path <aa path> [--key <decision key>] \
+python3 "$S/promote_record.py" <vault> propose --item <item> --aa-path <aa path> [--key '<decision key>'] \
   --hash <item_hash_now> --commit "$(git -C <vault> rev-parse HEAD)" --blob "$BLOB" \
   --mr <MR URL> --mr-iid <iid> --lang <lang> \
   --check '{"flagged": 3, "kept": 1, "changed": 1, "dropped": 1}'
 ```
 
-Then, **after every push**, refresh the blob of every aa file the push touched, so promotion's own edit is never read as someone else's change (a decision promotion touching `PROJECT.md` refreshes the identity pair):
+Then, **after every push**, refresh the blob of every aa file the push touched, with the MR's IID, so promotion's own edit is never read as someone else's change (a decision promotion touching `PROJECT.md` marks the identity pair). It records the pushed blob as `pending_blob`; `promote_status.py` sets `aa_blob` from `origin/main` once the MR merges:
 
 ```bash
-python3 "$S/promote_record.py" <vault> refresh-blob --aa-path <aa path> --blob "$(git -C "$AA" rev-parse "HEAD:<aa path>")"
+python3 "$S/promote_record.py" <vault> refresh-blob --aa-path <aa path> --blob "$(git -C "$AA" rev-parse "HEAD:<aa path>")" --mr-iid <iid>
 ```
 
 Exit 3 from `refresh-blob` means no live pair on that path, which is not an error. Exit 2 or 3 from `propose` means nothing was written: report it, never retry with altered fields.
 
-When mdh declines an item or holds it at this version:
+When mdh declines an item, or holds it at this version (the held version is not offered again; a later change is):
 
 ```bash
-python3 "$S/promote_record.py" <vault> decline --item <item> --aa-path <aa path> [--key <key>]
-python3 "$S/promote_record.py" <vault> hold --item <item> --aa-path <aa path> [--key <key>] --hash <item_hash_now>
+python3 "$S/promote_record.py" <vault> decline --item <item> --aa-path <aa path> [--key '<key>']
+python3 "$S/promote_record.py" <vault> hold --item <item> --aa-path <aa path> [--key '<key>'] --hash <item_hash_now>
 ```
 
 Regenerate the view and commit the vault as the working agreements say, message `PROMOTE: <what>`:

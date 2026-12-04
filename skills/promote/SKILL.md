@@ -28,13 +28,13 @@ Promotion runs in Claude Code with a shell, on the vault (Tier 1, `rules/surface
 
 The full steps, with the exact commands, are in `references/procedure.md`. In outline:
 
-1. **Merge state first.** `promote_status.py <vault> --aa <clone> --fetch` moves `proposed` pairs to `merged` or `closed`, and lists drift.
+1. **Merge state first.** `promote_status.py <vault> --aa <clone> --fetch` moves `proposed` pairs to `merged` or `closed`, lists drift, and lists the pairs that need attention (item missing or moved, decision line changed).
 2. **Plan.** `promote_plan.py <vault> <item...> --aa <clone> --json`, read-only. Record any move it reports with `promote_record.py move` before anything else.
 3. **Read aa's format from the clone, on every run:** `aa_plugin/skills/write/SKILL.md`, its `references/cards.md`, and for a project `references/project-folder.md` and `assets/`. Never from a copy in augment, and never from memory of an earlier run.
 4. **Check against aa** as aa's `write` does: the destination `INDEX.md` and related cards; extend rather than duplicate; draft a contested card when the two disagree.
 5. **Draft.** An update starts from the current aa card and applies only what changed in augment since the recorded version.
 6. **Content check**, `references/check.md`.
-7. **Propose**: branch, aa's own checks, commit, push with merge-request push options.
+7. **Propose**: branch, aa's own checks, the last content check on the staged files and the MR description, commit, push with merge-request push options.
 8. **Record**: `promote_record.py propose`, then `refresh-blob` for every aa file the push touched.
 
 ## Duties in force
@@ -43,8 +43,9 @@ The full steps, with the exact commands, are in `references/procedure.md`. In ou
 - **`basis` names the source, never copies it** (decision 3): the meeting or document, its date, who took the decision, in what role, specific enough for a colleague to find it on the office server. An old `basis` that reads "aa+ vault note …" or "aa+ vault memory cards on …" is rewritten on the card's first re-promotion (decision 11); where the convention is mdh's own position, `basis` reads "mdh, managing partner, <date>" (decision 13). **When the augment item does not say who, ask mdh, and do not draft without it.**
 - **Partner positions and MR !6.** Before drafting a card that rests on a partner's position, check the state of aa MR !6 (`references/procedure.md`) and warn mdh while it is open: the card relies on the rule !6 adds, and mdh merges !6 first or with it.
 - **Stop on aa-changed.** When the plan says `aa-changed` or `aa-superseded`, stop for that card and show both diffs side by side: the aa change since the last promotion (`aa_diff`) and the augment change (`augment_diff`). mdh chooses: fold the aa change into the update, or drop the update for now. Never overwrite a colleague's change unseen, and never reactivate a superseded card.
-- **An open MR is not stacked on.** For `mr-open`, offer to update that MR's branch or to wait.
+- **An open MR is not stacked on.** For `mr-open`, offer to update that MR's branch (`references/procedure.md`, "mr-open") or to wait.
 - **Never push while a check finding is unanswered.** Every finding gets keep, rewrite or drop from mdh, or the file leaves the run.
+- **Check again immediately before every `git push`**: after aa's `validate.py` and `build_index.py` fixes, `promote_check.py` runs on the final staged files and the MR description text (`references/check.md` §5), for a new MR and for an update of an open MR's branch alike.
 - **Never run `build_digest.py`.** It writes inside aa's core plugin and would force a version bump; a card with `applies` is valid without a digest rebuild.
 - **aa's own checks need Python 3.10 or later.** Check the version before running aa's `build_index.py` and `validate.py`; on an older Python, push without them, rely on aa's CI, and say so to mdh.
 - **The MR is reported only from the push output.** Open it with git push options, keep the IID the output gives, and never report an MR link the push did not print.

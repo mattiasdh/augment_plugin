@@ -4,7 +4,7 @@ aa is in the office's GDPR Art. 30 register. Before anything is pushed, every dr
 
 ## 1. The pattern floor
 
-Run the script over every drafted file, frontmatter included (`basis` and `origin` too):
+Run the script over every drafted file, frontmatter and headings included (`basis` and `origin` too):
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/promote_check.py" <drafted file>... --vault <vault> --json
@@ -46,7 +46,11 @@ mdh answers each finding: **keep**, **rewrite** (yours or mdh's wording) or **dr
 - A file mdh excludes leaves the run; its pair is not recorded as proposed.
 - With no findings, say so in one line before proposing.
 
-## 5. What is recorded
+## 5. The last check, immediately before the push
+
+The first check reads the drafts; what is pushed can differ from them, after an answer is applied or aa's `build_index.py` and `validate.py` made fixes. So the script runs once more, **immediately before** every `git push` (a new MR, or an update of an open MR's branch), on the **final staged files** and on the **MR description** text, written to a file first (`references/procedure.md`, step 6). A new finding goes through steps 3 and 4 before the push; after any change, stage and check again. Never push on the first check's result alone.
+
+## 6. What is recorded
 
 The counts only, never the finding text, go into the `propose` line's `--check`:
 

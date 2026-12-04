@@ -242,3 +242,44 @@ def test_promote_is_routed_and_configured():
     cfg = json.loads((ROOT / "schema" / "config.json").read_text(encoding="utf-8"))["properties"]["promote"]
     assert {"aa_clone", "projects"} <= set(cfg["properties"])
     assert cfg["properties"]["projects"]["additionalProperties"]["required"] == ["code", "phase", "status"]
+
+
+def test_promote_keys_quoted():
+    """A decision key holds `|`: every `--key` value in the references is quoted for the shell."""
+    bad = [f"{name}: {m.group(0)}" for name, text in promote_texts().items()
+           for m in re.finditer(r"--key\s+(?!['\"])\S+", text)]
+    assert not bad, bad
+
+
+def test_promote_full_check_right_before_every_push():
+    """Review Focus 3: the check runs on the final staged files and the MR description, after
+    aa's validate/build_index fixes, immediately before each `git push`, the mr-open path too."""
+    t = promote_texts()
+    skill, proc, check = (t["skills/promote/SKILL.md"], t["skills/promote/references/procedure.md"],
+                          t["skills/promote/references/check.md"])
+    assert "immediately before every `git push`" in skill
+    assert "final staged files" in check and "MR description" in check and "immediately before" in check
+    pushes = [m.start() for m in re.finditer(r"git -C \"\$AA\" push", proc)]
+    assert len(pushes) >= 2, "the new-MR push and the mr-open push"
+    for at in pushes:
+        before = proc[:at]
+        last_check = before.rfind("promote_check.py")
+        assert last_check > before.rfind("validate.py"), "check after aa's validate fixes"
+        assert last_check > before.rfind("git -C \"$AA\" add"), "check on the final, staged files"
+        assert "--cached" in before[before.rfind("promote_check.py") - 400:], "the staged files"
+    assert "mr-description" in proc and "promote_check.py" in proc
+    assert "### mr-open" in proc or "## mr-open" in proc
+
+
+def test_promote_item_committed_before_recording():
+    proc = promote_texts()["skills/promote/references/procedure.md"]
+    assert "git -C <vault> status --porcelain -- <item>" in proc
+    at = proc.index("status --porcelain -- <item>")
+    assert at < proc.index("--commit \"$(git -C <vault> rev-parse HEAD)\"")
+
+
+def test_promote_refresh_blob_names_the_mr_and_status_attention():
+    t = promote_texts()
+    proc = t["skills/promote/references/procedure.md"]
+    assert re.search(r"refresh-blob --aa-path [^\n]*--mr-iid", proc)
+    assert "needs_attention" in proc and "held_hash" not in t["skills/promote/SKILL.md"]
