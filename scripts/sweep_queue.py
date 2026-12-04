@@ -20,7 +20,7 @@ held and pending-rebuild items, the System observations that are not struck, and
     python3 sweep_queue.py <vault> resolve --observation TEXT --note NOTE
     python3 sweep_queue.py <vault> log --text TEXT [--date YYYY-MM-DD]
     python3 sweep_queue.py <vault> list [--open|--held|--pending] [--json]
-    python3 sweep_queue.py <vault> ranked [--json]
+    python3 sweep_queue.py <vault> ranked [--json] [--pool]
     python3 sweep_queue.py <vault> archive [--all-resolved]
 
 Item format, as written and read back (`ledger.py` holds the id grammar and the state
@@ -82,7 +82,8 @@ phase, when the work is done). `ranked` prints the ranking pool: every open item
 revision, recommendation, signals and what approving does, in one stable order: the items of
 the newest `ranking-YYYYMMDD.json` first, in its order (one whose revision changed since is
 not led by it), then the rest by a fixed key: those with signals first, `blocks=yes` first,
-most `settles`, longest `age`, then queue order. `--json` lists them in the same order.
+most `settles`, longest `age`, then queue order. `--json` lists them in the same order. `--pool` leaves the ranking file out, so
+the order is the fixed key alone: what the night's ranking reads, so yesterday's three do not lead it.
 
 A System observation carries no id, so `resolve --observation TEXT` names it by a substring
 of its text: exactly one open observation must contain it (none, or two or more, is refused
@@ -710,15 +711,16 @@ def _rest_key(pos_item):
     return (0, sig["blocks"] != "yes", -sig["settles"], -sig["age"], pos)
 
 
-def ranked_items(vault):
+def ranked_items(vault, lead=True):
     """The ranking pool: every open item (unanswered; held and pending-rebuild excluded), as dicts, in one
     stable order. The newest `ranking-YYYYMMDD.json`'s items come first, in its order, skipping any whose
     revision changed since (it no longer describes them); the rest follow by a fixed key: those with signals
-    first, `blocks=yes` first, most `settles`, longest `age`, then queue order."""
+    first, `blocks=yes` first, most `settles`, longest `age`, then queue order. With `lead=False` (the
+    night's own input, `ranked --pool`) the ranking file leads nothing and every item is in the fixed order."""
     items = live_entries(vault, "open")
     by_id = {i.parts()[0]: i for i in items}
     led, seen = [], set()
-    for t in newest_ranking(vault):
+    for t in (newest_ranking(vault) if lead else []):
         i = by_id.get(t.get("id"))
         if i is not None and i.current_rev == t.get("rev") and t["id"] not in seen:
             led.append(i)
@@ -1138,6 +1140,7 @@ def main(argv=None):
     ls.add_argument("--json", action="store_true")
     rk = sub.add_parser("ranked")
     rk.add_argument("--json", action="store_true")
+    rk.add_argument("--pool", action="store_true")
     r = sub.add_parser("archive")
     r.add_argument("--all-resolved", action="store_true")
     args = ap.parse_args(argv)
@@ -1180,7 +1183,7 @@ def main(argv=None):
                 for i in items:
                     print(i.first)
         elif args.cmd == "ranked":
-            items = ranked_items(args.vault)
+            items = ranked_items(args.vault, lead=not args.pool)
             if args.json:
                 print(json.dumps(items, ensure_ascii=False, indent=1))
             else:

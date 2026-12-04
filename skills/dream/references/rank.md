@@ -5,7 +5,7 @@ Runs as: one subagent on Sonnet, after the conductor has run `night_plan.py` a s
 The pool is every open, unanswered item, with what the scripts know about each (revision, recommendation, signals, what approving does):
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> ranked --json
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> ranked --json --pool
 ```
 
 ## 1. Prepare every new or changed item

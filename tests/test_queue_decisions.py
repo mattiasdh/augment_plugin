@@ -533,6 +533,29 @@ def test_ranked_prints_the_nights_three_first_then_the_rest_by_a_fixed_key(tmp_v
     assert text == got                                                        # the plain listing follows the same order
 
 
+def test_ranked_pool_ignores_the_ranking_file(tmp_vault):
+    a = add(tmp_vault, signals="age=9 blocks=no settles=1")
+    b = add(tmp_vault, signals="age=1 blocks=yes settles=0")
+    c = add(tmp_vault, signals="age=3 blocks=no settles=4")
+    ranking_file(tmp_vault, "20261203", [{"id": a, "rev": 1}, {"id": c, "rev": 1}])
+    assert ranked_ids(tmp_vault) == [a, c, b]                                  # the sweep's order: yesterday's lead first
+    pool = [r["id"] for r in json.loads(q(tmp_vault, "ranked", "--json", "--pool").stdout)]
+    assert pool == [b, c, a]                                                   # the night's input: the fixed key alone
+    assert [l.split(" r")[0] for l in q(tmp_vault, "ranked", "--pool").stdout.splitlines()] == pool
+    assert pool == [r["id"] for r in ranked_pool_module(tmp_vault)]
+
+
+def ranked_pool_module(vault):
+    return load("sweep_queue").ranked_items(str(vault), lead=False)
+
+
+def test_the_rank_phase_reads_the_pool_not_the_sweeps_order():
+    ref = (SCRIPTS.parent / "skills" / "dream" / "references" / "rank.md").read_text(encoding="utf-8")
+    assert "sweep_queue.py\" <vault> ranked --json --pool" in ref
+    sweep = (SCRIPTS.parent / "skills" / "sweep" / "SKILL.md").read_text(encoding="utf-8")
+    assert "--pool" not in sweep
+
+
 def test_ranked_survives_an_unreadable_ranking_file(tmp_vault):
     a = add(tmp_vault, signals="age=1 blocks=no settles=0")
     b = add(tmp_vault, signals="age=1 blocks=yes settles=0")
