@@ -1,6 +1,6 @@
 # Brief: the calendar look-ahead
 
-Read when the facts' `look_ahead` is not empty (`briefing.calendar` is not false), and on a manual brief for a day already written, which refreshes the calendar. In the nightly cycle the conductor makes the lookup and the classification below itself and hands the briefing the events and the outcome (`skills/dream/references/phase-9-brief.md`); the briefing then makes no calendar call of its own and reads only the matching and the cards here.
+Read when the facts' `look_ahead` is not empty (`briefing.calendar` is not false), and on a manual brief for a day already written, which refreshes the calendar. In the nightly cycle the conductor makes the lookup and the classification below itself and hands the briefing the events and the outcome (`skills/dream/references/phase-9-brief.md`); the briefing then makes no calendar call of its own and reads only the matching and the cards here. On a day already written, classify and print the agenda only: record nothing and write nothing into the note.
 
 The facts carry `look_ahead`: the briefing morning (`Today`) and the next working day, headed `Tomorrow` when it is the next calendar day, else by its date (Friday → `Monday 2 November`; before a holiday, the first working day after it, from `briefing.days`, `briefing.holidays` and `briefing.closed`). An empty `look_ahead` means `briefing.calendar: false`: skip this step and the agenda line.
 
@@ -22,7 +22,7 @@ No calendar tool, or the call fails: write neither calendar section, and never l
 | signed in as another account than `briefing.calendar_account` | `error:wrong-account` |
 | any other failure | `error:<class>`, the class one short word from `[a-z0-9_-]`, at most 40 characters, never the connector's own text |
 
-Record it as `calendar:` in the note's front matter, and pass it to `gen_briefing.py --calendar <value>` when the lookup came before the gather (the nightly cycle always does). `render_briefing.py` lays out the status line for the three failures at the top of the page, with the fix to make, so the note does not repeat it; `ok` gets none. The nightly cycle also records the value on its run marker, `run_marker.py ... --field calendar=<value>`: a run of `expired` markers night after night means the sign-in lapsed and was never reconnected, which is the person's fix to make, and the briefing's status line says so each morning until it is made.
+When the briefing writes its note, record it as `calendar:` in the note's front matter, and pass it to `gen_briefing.py --calendar <value>` when the lookup came before the gather (the nightly cycle always does). `render_briefing.py` lays out the status line for the three failures at the top of the page, with the fix to make, so the note does not repeat it; `ok` gets none. The nightly cycle also records the value on its run marker, `run_marker.py ... --field calendar=<value>`: a run of `expired` markers night after night means the sign-in lapsed and was never reconnected, which is the person's fix to make, and the briefing's status line says so each morning until it is made.
 
 ## Match the events to projects
 
@@ -36,7 +36,7 @@ It matches each event to a project by its title first (the project number, or th
 
 ## The calendar sections of the note
 
-They follow the headline, before Projects:
+In a note the briefing writes, they follow the headline, before Projects; on a day already written they are printed in the conversation only:
 
 ```
 ## Today

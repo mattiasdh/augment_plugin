@@ -95,7 +95,7 @@ describe("an untouched inbox draft of Claude's", () => {
   });
 });
 
-describe("the connector's column of surfaces.md", () => {
+describe("the connector's section of surfaces.md", () => {
   beforeEach(() => vault.clearCache());
 
   it("comments on a source without altering a byte, and parks the ledger entry in the same commit", async () => {

@@ -2,7 +2,7 @@
 
 A remote MCP server that reaches an augment vault through GitHub, for the surfaces that can run neither a shell nor a local MCP server: Claude on the web and the mobile apps. Desktop can use it too, when the Obsidian tier is not running. It runs as a Cloudflare Worker, a small program hosted in your own Cloudflare account, on the free plan.
 
-**It has the same file primitives and the same rules as Tier 2 (the plugin's `rules/surfaces.md`, Connector column). What it lacks is the script runner, so compiling stays where the scripts run.**
+**It has the same file primitives and the same rules as Tier 2 (the plugin's `rules/surfaces.md`, section The connector). What it lacks is the script runner, so compiling stays where the scripts run.**
 
 | Tool | Does | Tier 1 and 2 equivalent |
 |---|---|---|

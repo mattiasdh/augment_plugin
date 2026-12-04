@@ -29,11 +29,11 @@ Do not start the operation, and do not answer from memory or from an earlier rea
 A shell next to the vault: Claude Code opened on the vault (on the person's machine or in the cloud), Claude Code in another project with the plugin's `vault_path` set, or Cowork with the vault folder attached. Everything the skills name is done as written:
 
 - Scripts run as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<script>.py" <vault> …`; a scratch file is any file outside the vault.
-- Files are read and written directly; notes are found with `vault_query.py <vault> "<words>"`, never by reading `index.jsonl` whole.
-- Git runs in the vault: `check_freshness.py`, pull when behind, commit and push to the default branch when the operation wrote something.
+- Files are read and written directly; notes on a topic are found with `vault_query.py <vault> "<words>"`.
+- Git runs in the vault: `git pull`, `git commit` + `git push`, and `git fetch` + compare (freshness) through `check_freshness.py`.
 - Every ledger line goes through its command (`note_record.py`, `record_rename.py`, `run_marker.py`, `sweep_queue.py`, `observe.py`), never by hand.
 
-**Usage is the one write a read-only operation makes.** A hook records each wiki note and memory card read, and the Stop and SessionEnd hooks commit them as one `USAGE:` commit touching only `augment_wiki/usage.pending/`; the skills add what they cited or applied with `usage_log.py`. Nothing in a note, a card or the index is written by it.
+**Usage is the one write a read-only operation makes, on every surface.** In Tier 1 a hook records each wiki note and memory card read, and the Stop and SessionEnd hooks commit them as one `USAGE:` commit touching only `augment_wiki/usage.pending/`; the skills add what they cited or applied. Nothing in a note, a card or the index is written by it.
 
 A writing operation closes with `compact_index.py` and `sync_source_state.py`, the views regenerated, `conformance.py`, then the commit and push. A `LEDGER LOSS` advisory from conformance is handled as `Tier 2, Obsidian` sets out, since an editor-side merge is its usual cause.
 

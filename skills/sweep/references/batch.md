@@ -28,7 +28,7 @@ Each item carries a stable id, assigned when first queued and kept while it stay
 
 Every answer goes through a script, never by hand, save a sourced-link escalation, a considered edit carrying a citation. A prepared item (it carries `on-approve`) is answered with `sweep_queue.py answer` alone, as the skill body sets out: the queue runs its own commands, so a sweep and a tick do exactly the same thing.
 
-An item with no prepared command, a legacy one or one the night could not prepare, refuses `answer ... approve`: do the work with its script, then resolve it. Approved items are applied with the keyword script (`--remove --no-link` for an approved removal), rejected ones go to the dismissal sidecar (`--keep` for a declined removal) so they never resurface, and each is then resolved or held in the queue.
+An item with no prepared command, a legacy one or one the night could not prepare, refuses `answer … approve`, and `answer … reject` would resolve it without the dismissal: answer either way with its script, then `resolve`, and commit and push after each such answer as the skill body sets out for every answer. Approved items are applied with the keyword script (`--remove --no-link` for an approved removal), rejected ones go to the dismissal sidecar (`--keep` for a declined removal) so they never resurface, and each is then resolved or held in the queue.
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/apply_keywords.py" <vault> --reason "<why>" --run <run-id> slugA::slugB
