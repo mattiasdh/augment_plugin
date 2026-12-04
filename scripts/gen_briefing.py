@@ -160,9 +160,12 @@ def calendar_status(value):
 
 
 def calendar_line(value):
-    """The one-line status the page shows for a recorded calendar state; "" for ok, unknown or invalid."""
+    """The one-line status the page shows for a recorded calendar state; "" for ok or absent (nothing recorded).
+    A value that is present but not a state of ours reads as a failure whose class is unknown."""
     st = calendar_status(value)
-    if not st or st[0] == "ok":
+    if st is None:
+        return CALENDAR_LINES["error"].format(cls="unknown") if str(value or "").strip() else ""
+    if st[0] == "ok":
         return ""
     return CALENDAR_LINES[st[0]].format(cls=st[1] or "unknown")
 

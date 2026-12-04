@@ -110,3 +110,21 @@ def test_briefing_written_when_calendar_fails(tmp_vault):
     assert "Agenda:" not in page(tmp_vault)                                # ok: no line
     write_briefing(tmp_vault)                                              # no calendar field: unknown, no line
     assert "Agenda:" not in page(tmp_vault)
+
+
+def test_invalid_calendar_value_renders_the_unknown_failure_line(tmp_vault):
+    line = "Agenda: the calendar lookup failed (unknown); the briefing is complete without it."
+    for bad in ("weird", "error:Bad Class", "expired:x", "error:Bad_Class!"):
+        write_briefing(tmp_vault, bad)
+        html = page(tmp_vault)
+        assert line in html, bad
+        assert "Something moved." in html                                  # the rest of the page is intact
+    g = load("gen_briefing")
+    assert g.calendar_line("weird") == line
+    assert g.calendar_line("error") == line                                # a failure with no class is "unknown" too
+    # absent, empty and ok still render nothing
+    assert g.calendar_line(None) == "" and g.calendar_line("") == "" and g.calendar_line("ok") == ""
+    write_briefing(tmp_vault)
+    assert "Agenda:" not in page(tmp_vault)
+    write_briefing(tmp_vault, "ok")
+    assert "Agenda:" not in page(tmp_vault)
