@@ -20,6 +20,9 @@ the day before even when one was already written during it; when the previous br
 (`window_until:` in augment_wiki/view/briefing.md) ended earlier than that, within seven
 days, the window reaches back to it so missed days are not lost. Times are read in `briefing.timezone` (UTC unless config.yaml names one). `--date D` reads one calendar day.
 
+Midnight edge: item-id dates (`CV-261204-1`) come from the machine clock (UTC in the nightly routine), ranking and briefing dates use `briefing.timezone`, so an item minted
+just after local midnight can carry the previous UTC date.
+
     gen_briefing.py <vault> [--date YYYY-MM-DD | --since ISO --until ISO]
 
 The review queue's items awaiting the person (`queue_awaiting_person`) are the open ones:
@@ -45,7 +48,8 @@ id to one line saying why it is in the three; it is carried to the facts as `why
 not written into the tick line. The generator takes the tick line's revision, recommendation
 and reason from the queue itself (never from the ranking file), and drops an entry whose item is no longer
 open or has changed revision. The `your_three` fact holds `items` (each with its ready-made `tick_line`), `dropped`,
-`source` (the ranking file, or null when there is none, with a `note`) and `markdown`: the whole
+`source` (the newest ranking file dated on or before the morning, since a quiet night skips the ranking phase and
+writes none of its own, or null when there is none, with a `note`) and `markdown`: the whole
 section, to be written into the note as it stands. It is empty when there are no items,
 and then the section is left out.
 
@@ -410,19 +414,30 @@ def queue_items(root):
     return out
 
 
-def ranking_path(morning):
-    """The ranking file of a briefing morning, vault-relative."""
-    return f"{DATED}/ranking-{morning:%Y%m%d}.json"
+_RANKING = re.compile(r"ranking-(\d{8})\.json$")
+
+
+def newest_ranking_path(root, morning):
+    """The newest `ranking-YYYYMMDD.json` dated on or before the morning, vault-relative; None when there is none.
+    A quiet night skips the ranking phase and writes no file of its own, so the briefing reads the last one;
+    `your_three` still drops any entry whose item is no longer open or has changed revision."""
+    d = os.path.join(root, DATED)
+    best = None
+    for name in os.listdir(d) if os.path.isdir(d) else []:
+        m = _RANKING.fullmatch(name)
+        if m and m.group(1) <= f"{morning:%Y%m%d}" and (best is None or m.group(1) > best):
+            best = m.group(1)
+    return f"{DATED}/ranking-{best}.json" if best else None
 
 
 def your_three(root, morning):
     """The `your_three` fact: the ranking phase's three, checked against the queue as it is now."""
-    rel = ranking_path(morning)
+    rel = newest_ranking_path(root, morning)
     out = {"source": None, "note": None, "items": [], "dropped": [], "markdown": ""}
-    p = os.path.join(root, rel)
-    if not os.path.exists(p):
-        out["note"] = f"no ranking file {rel}: the ranking phase did not run; the section is left out"
+    if rel is None:
+        out["note"] = f"no ranking file on or before {morning:%Y%m%d}: the ranking phase has not run; the section is left out"
         return out
+    p = os.path.join(root, rel)
     try:
         data = json.load(open(p, encoding="utf-8"))
         top = [t for t in data["top"] if isinstance(t, dict)][:3]

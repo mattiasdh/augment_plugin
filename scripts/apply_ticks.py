@@ -60,7 +60,7 @@ import _memory as M
 import _queue_items as qi
 import _ticks
 import sweep_queue as SQ
-from gen_briefing import DATED, dated
+from gen_briefing import DATED, dated, newest_ranking_path
 
 BRIEFINGS = DATED
 
@@ -75,18 +75,18 @@ def briefing_day(path):
 
 
 def not_tickable(root, day):
-    """The ids the ranking file of the briefing's day marks `tickable: false`; empty when it is missing or unreadable."""
-    path = os.path.join(root, _ticks_ranking(day))
+    """The ids the newest ranking file on or before the briefing's day marks `tickable: false` (a quiet night writes
+    none of its own); empty when there is none or it is unreadable."""
+    rel = newest_ranking_path(root, day)
+    if rel is None:
+        return set()
+    path = os.path.join(root, rel)
     try:
         with open(path, encoding="utf-8") as f:
             top = json.load(f).get("top")
     except (OSError, ValueError, AttributeError):
         return set()
     return {t.get("id") for t in top if isinstance(t, dict) and t.get("tickable") is False} if isinstance(top, list) else set()
-
-
-def _ticks_ranking(day):
-    return f"{BRIEFINGS}/ranking-{day:%Y%m%d}.json"
 
 
 def collect(root, today, days):

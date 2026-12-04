@@ -507,3 +507,26 @@ def test_your_three_rendered_with_non_tickable_marker(tmp_vault):
     assert re.search(r'<span class="st st-sweep">answer in a sweep</span><code>MB-261203-4 r1</code>', page)
     assert "<input" not in page and "owner's own sub-bullet" not in page                              # read-only; the owner's notes stay in Obsidian
     assert page.count("answer in a sweep") >= 3                                                      # legend, marker, line's own ending
+
+
+# ---- a quiet night has no ranking file of its own ----
+
+def test_a_quiet_night_after_an_older_ranking_still_renders_the_open_items(tmp_vault):
+    a, b = add(tmp_vault), add(tmp_vault, text="c with d")
+    ranking_for(tmp_vault, "2026-12-05", [{"id": a, "rev": 1, "line": "a gets Keyword b", "tickable": True},
+                                          {"id": b, "rev": 1, "line": "c gets Keyword d", "tickable": True}])
+    ranking_for(tmp_vault, "2026-12-09", [{"id": b, "rev": 1, "line": "dated after the morning", "tickable": True}])
+    y = json.loads(run_gen(tmp_vault, "--date", "2026-12-06").stdout)["your_three"]                 # the morning of the 7th: no ranking-20261207
+    assert y["source"] == "augment_wiki/view/briefings/ranking-20261205.json"                      # the newest on or before it
+    assert [i["id"] for i in y["items"]] == [a, b] and y["dropped"] == []
+    q(tmp_vault, "update", a, "--on-approve", cmd("--other"), "--on-reject", "none")                # an older entry's revision moved: still dropped
+    y = json.loads(run_gen(tmp_vault, "--date", "2026-12-06").stdout)["your_three"]
+    assert [i["id"] for i in y["items"]] == [b] and y["dropped"] == [{"id": a, "why": "changed since ranked"}]
+
+
+def test_not_tickable_reads_the_newest_ranking_on_or_before_the_briefing(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, WED, [tick(item, 1, "x")])                                                  # no ranking-20261209 (a quiet night)
+    ranking_for(tmp_vault, TUE, [{"id": item, "rev": 1, "tickable": False}])
+    r = apply(tmp_vault)
+    assert statuses(r) == ["SKIPPED"] and "not tickable" in r.stdout and calls(tmp_vault) == []
