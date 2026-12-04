@@ -15,8 +15,9 @@ decided it. `--json` prints exactly
      "report_inputs": {"memory": ["DECAY  card-slug: seen once, ..."]}}
 
 `report_inputs` holds what the always-run report should carry and no phase needs (empty when
-there is none). The phases are in this order: fold, record, consolidate, rebuild, restyle, compact,
-conformance, convergence, memory, apply_ticks, rank, report, brief, marker. A phase's `why`
+there is none). The phases are in this order, the conductor's: apply_ticks (ticks apply before the
+vault phases, so an approved rebuild is tonight's work), fold, record, consolidate, rebuild, restyle,
+compact, conformance, convergence, memory, rank, report, brief, marker. A phase's `why`
 names the evidence (`3 drift, 1 rename`), or says what was not found.
 
 Each phase wakes on one input, and a night that has none of them skips it:
@@ -29,12 +30,17 @@ Each phase wakes on one input, and a night that has none of them skips it:
                  file under a `#to-process` folder default with no index entry (the declared-folder
                  backlog of `gen_verify_queue.py`, minus files over 1500 lines and the likely new
                  half of a pending rename); a file under `harvest.paths` (the `>=N` form resolved as
-                 gen_verify_queue does) that is not processed; an unindexed file in an in-scope or
+                 gen_verify_queue does) that is not processed, when a project entity (`type: entity`,
+                 `kind: project` in the index) carries its project folder's name in its title or file
+                 basename (case and accents folded, the folder's leading number optional), else it
+                 waits and `why` says `N harvest logs awaiting a project entity`, as the skill's
+                 "owning entity exists" condition has it; an unindexed file in an in-scope or
                  undecided folder whose own `augment:` carries `#to-process`. Ruled, so never work,
                  and counted in `why` as `N held, M excluded`: `#excluded` on the source's own
                  `augment:` line; `#held` there (`source_write.py <vault> set <path> augment "#held"`;
                  removing it, or `#to-process`, releases the source); or an open or held queue item
-                 naming the path in full, or by a basename unique among the candidates.
+                 naming the path in full, or by a basename unique among the candidates (matched as a
+                 whole name: `log.md` is not in `backlog.md`).
     rebuild      a wiki note whose index status is `#stale`; a source that drifted (or was
                  renamed with an edit) and has notes citing it, which the record phase marks
                  `#stale` tonight; an item approved and pending a rebuild; or a tick about to
@@ -74,11 +80,12 @@ _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _gen_util import load_config, scope_of, governing_rule, display_path, source_path, slice_size, DEFAULT_FULL_DAY
+from _memory import fold
 from detect_changes import nfc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PHASES = ("fold", "record", "consolidate", "rebuild", "restyle", "compact", "conformance", "convergence",
-          "memory", "apply_ticks", "rank", "report", "brief", "marker")
+PHASES = ("apply_ticks", "fold", "record", "consolidate", "rebuild", "restyle", "compact", "conformance", "convergence",
+          "memory", "rank", "report", "brief", "marker")
 ALWAYS = ("compact", "conformance", "convergence", "report", "brief", "marker")
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 BRIEFINGS = "augment_wiki/view/briefings"
@@ -218,6 +225,32 @@ def harvest_dirs(vault, cfg):
     return out
 
 
+def _words(text):
+    """`text` as lower-case, accent-free words joined by single spaces."""
+    return " ".join(re.findall(r"[a-z0-9]+", fold(text)))
+
+
+def project_names(index):
+    """The title and the file basename of every project entity in the index, as `_words`."""
+    out = []
+    for e in index:
+        if e.get("type") == "entity" and e.get("kind") == "project":
+            out += [_words(e.get("title") or ""), _words(os.path.basename(str(e.get("id", ""))).rsplit(".", 1)[0])]
+    return [n for n in out if n]
+
+
+def has_project_entity(folder, names):
+    """True when a project entity's title or basename carries the project folder's name (the number in front of it optional)."""
+    full = _words(folder)
+    keys = {full, re.sub(r"^\d+ ?", "", full)} - {""}
+    return any(f" {k} " in f" {n} " for k in keys for n in names)
+
+
+def names_in(key, text):
+    """True when `key` (a path or a file name) is written in `text` as a whole name: not inside a longer one."""
+    return re.search(r"(?<![\w.\-])" + re.escape(key) + r"(?!\w)", text) is not None
+
+
 def md_files(vault, folder):
     return [nfc(os.path.relpath(f, vault)) for f in
             sorted(glob.glob(os.path.join(vault, folder, "**/*.md"), recursive=True))]
@@ -237,8 +270,9 @@ def vault_md_files(vault):
 
 
 def backlog(vault, cfg, index, findings, items):
-    """The unprocessed sources waiting for the consolidate phase: {"work", "held", "excluded"} as
-    {path: kind} / [path], kind one of `folder`, `harvest`, `tagged`.
+    """The unprocessed sources waiting for the consolidate phase: {"work", "held", "excluded", "awaiting"} as
+    {path: kind} / [path], kind one of `folder`, `harvest`, `tagged`; `awaiting` is the harvest logs whose
+    project has no project entity yet.
 
     Three ways in: an in-scope file a `#to-process` folder default governs with no index entry
     (`gen_verify_queue.py`'s declared-folder backlog; over-large files and the new half of a pending
@@ -252,6 +286,7 @@ def backlog(vault, cfg, index, findings, items):
     renaming = {nfc(f["new"]) for f in findings if f.get("type") == "rename" and f.get("new")}
     live = [nfc(i.text) for i in items if i.state in ("open", "held")]
     cand = {}                                    # path -> kind, the first way in wins
+    project = {}                                 # harvest log -> its project folder's name
 
     for r in ((cfg.get("scope") or {}).get("rules") or []):
         if not (r.get("in_scope") or r.get("in_scope_from") is not None) or r.get("default") != "#to-process":
@@ -268,6 +303,7 @@ def backlog(vault, cfg, index, findings, items):
         for rel in md_files(vault, d):
             if rel not in processed and rel not in renaming:
                 cand.setdefault(rel, "harvest")
+                project.setdefault(rel, os.path.basename(d.rstrip("/")))
     for rel in vault_md_files(vault):
         if rel in cand or rel in indexed or rel in renaming:
             continue
@@ -277,7 +313,8 @@ def backlog(vault, cfg, index, findings, items):
     names = {}
     for rel in cand:
         names[os.path.basename(rel)] = names.get(os.path.basename(rel), 0) + 1
-    work, held, excluded = {}, [], []
+    entities = project_names(index)
+    work, held, excluded, awaiting = {}, [], [], []
     for rel, kind in cand.items():
         tags = source_tags(vault, rel)
         keys = {rel, nfc(display_path(rel, cfg))}
@@ -286,11 +323,13 @@ def backlog(vault, cfg, index, findings, items):
             keys.add(base)
         if "#excluded" in tags:
             excluded.append(rel)
-        elif "#held" in tags or any(k in text for k in keys for text in live):
+        elif "#held" in tags or any(names_in(k, text) for k in keys for text in live):
             held.append(rel)
+        elif kind == "harvest" and not has_project_entity(project.get(rel, ""), entities):
+            awaiting.append(rel)
         else:
             work[rel] = kind
-    return {"work": work, "held": held, "excluded": excluded}
+    return {"work": work, "held": held, "excluded": excluded, "awaiting": awaiting}
 
 
 def restyle_pending(vault):
@@ -404,17 +443,18 @@ def plan(vault, date, force_full=False):
     elif real:
         wake("record", counts(real, ("drift", "rename", "missing", "reappeared")))
 
-    bl = {"work": {}, "held": [], "excluded": []}
+    bl = {"work": {}, "held": [], "excluded": [], "awaiting": []}
     try:
         bl = backlog(vault, cfg, index, findings, items)
     except Exception as e:
         wake("consolidate", f"backlog unreadable ({e.__class__.__name__}: {e})")
     ruled = join([f"{len(bl['held'])} held" if bl["held"] else "", f"{len(bl['excluded'])} excluded" if bl["excluded"] else ""])
+    waiting = f"{len(bl['awaiting'])} harvest logs awaiting a project entity" if bl["awaiting"] else ""
     if bl["work"]:
         kinds = list(bl["work"].values())
         wake("consolidate", join([f"{kinds.count('folder')} unprocessed #to-process" if "folder" in kinds else "",
                                   f"{kinds.count('harvest')} harvest log(s)" if "harvest" in kinds else "",
-                                  f"{kinds.count('tagged')} tagged #to-process" if "tagged" in kinds else "", ruled]))
+                                  f"{kinds.count('tagged')} tagged #to-process" if "tagged" in kinds else "", ruled, waiting]))
 
     stale = [e for e in index if str(e.get("id", "")).startswith("augment_wiki/")
              and e.get("type") in NOTE_TYPES and e.get("status") == "#stale"]
@@ -487,10 +527,11 @@ def plan(vault, date, force_full=False):
         else:
             rank_skip = f"queue unchanged since ranking-{day:%Y%m%d}"
 
+    consolidate_skip = f"nothing unruled in the backlog ({ruled})" if ruled else "no unprocessed #to-process source"
     skips = {
         "fold": "no pending connector or usage files",
         "record": "no drift, rename, missing or reappeared source",
-        "consolidate": (f"nothing unruled in the backlog ({ruled})" if ruled else "no unprocessed #to-process source"),
+        "consolidate": "; ".join(x for x in (consolidate_skip, waiting) if x),
         "rebuild": "no stale note, no changed source, no approved rebuild",
         "restyle": "no restyle queue pending",
         "memory": mem_skip,

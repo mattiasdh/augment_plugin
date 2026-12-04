@@ -13,8 +13,9 @@ from conftest import NOTE_ENTRY, NOTE_ID, SCRIPTS, SOURCE_ID, commit, git, write
 from _gen_util import slice_size
 
 WED, SUN = "2026-12-02", "2026-12-06"
-PHASE_KEYS = ["fold", "record", "consolidate", "rebuild", "restyle", "compact", "conformance", "convergence",
-              "memory", "apply_ticks", "rank", "report", "brief", "marker"]
+# apply_ticks first: the conductor applies the ticks before the vault phases (an approved rebuild is tonight's work)
+PHASE_KEYS = ["apply_ticks", "fold", "record", "consolidate", "rebuild", "restyle", "compact", "conformance", "convergence",
+              "memory", "rank", "report", "brief", "marker"]
 ALWAYS = {"compact", "conformance", "convergence", "report", "brief", "marker"}
 NEW_ID = "notes/10-19 Practice/renamed-source.md"
 BACKLOG = "notes/10-19 Practice/unread-source.md"
@@ -366,7 +367,7 @@ def test_text_output_and_exit(tmp_repo_vault):
     assert r.returncode == 0
     lines = r.stdout.splitlines()
     assert lines[0] == "night plan 2026-12-02 (wed): quiet night"
-    assert lines[1].startswith("skip  fold") and any(l.startswith("RUN   convergence") for l in lines)
+    assert lines[1].startswith("skip  apply_ticks") and any(l.startswith("RUN   convergence") for l in lines)
 
 
 def test_not_a_vault_exits_1(tmp_path):
@@ -432,7 +433,13 @@ def test_an_ambiguous_basename_does_not_hold_either_source(tmp_repo_vault):
     assert plan(tmp_repo_vault)["phases"]["consolidate"]["why"] == "2 unprocessed #to-process"
 
 
+def project_entity(vault, title="Harbour", slug="harbour"):
+    index_add(vault, {"id": f"augment_wiki/entity/{slug}.md", "type": "entity", "kind": "project", "title": title,
+                      "status": "#current", "compiled": "2026-11-20", "compiled_from": [], "flags": 0})
+
+
 def test_a_harvest_only_folder_wakes_consolidate(tmp_repo_vault):
+    project_entity(tmp_repo_vault)
     log = tmp_repo_vault / "notes/20-29 Clients/245 Harbour/log"
     log.mkdir(parents=True)
     (log / "2026-12-01 site log.md").write_text("# Log\n\nInvented decision.\n", encoding="utf-8")
@@ -448,8 +455,65 @@ def test_a_processed_harvest_log_does_not_wake_consolidate(tmp_repo_vault):
     (log / "log.md").write_text("# Log\n\nInvented decision.\n", encoding="utf-8")
     cfg = tmp_repo_vault / "augment_wiki" / "config.yaml"
     cfg.write_text(cfg.read_text(encoding="utf-8") + 'harvest:\n  paths: ["notes/20-29 Clients/245 Harbour"]\n', encoding="utf-8")
+    project_entity(tmp_repo_vault)
     index_add(tmp_repo_vault, {"id": "notes/20-29 Clients/245 Harbour/log.md", "kind": "note", "hash": "00000000",
                                "status": "processed", "processed": "2026-12-01", "produced": []})
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
+
+
+def harvest_vault(vault, folder="245 Harbour"):
+    log = vault / "notes/20-29 Clients" / folder
+    log.mkdir(parents=True)
+    (log / "log.md").write_text("# Log\n\nInvented decision.\n", encoding="utf-8")
+    cfg = vault / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'harvest:\n  paths: ["notes/20-29 Clients >=200 project logs"]\n', encoding="utf-8")
+
+
+def test_a_harvest_log_without_a_project_entity_does_not_wake_consolidate(tmp_repo_vault):
+    harvest_vault(tmp_repo_vault)
+    got = plan(tmp_repo_vault)["phases"]["consolidate"]
+    assert got["run"] is False and "1 harvest logs awaiting a project entity" in got["why"]
+    # an entity that is not a project does not count; neither does one for another project
+    index_add(tmp_repo_vault, {"id": "augment_wiki/entity/harbour-board.md", "type": "entity", "kind": "organisation",
+                               "title": "Harbour", "status": "#current", "compiled": "2026-11-20", "compiled_from": [], "flags": 0})
+    project_entity(tmp_repo_vault, "Quarry", "quarry")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
+    # ... the project entity does, matched on the title or on the file basename, folder number ignored
+    project_entity(tmp_repo_vault, "Harbour redevelopment", "harbour-redevelopment")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {"run": True, "why": "1 harvest log(s)"}
+
+
+def test_a_project_entity_is_matched_by_basename_and_case(tmp_repo_vault):
+    harvest_vault(tmp_repo_vault, "245 HARBOUR Quay")
+    project_entity(tmp_repo_vault, "The quay works", "245-harbour-quay")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {"run": True, "why": "1 harvest log(s)"}
+
+
+def test_the_awaiting_count_is_reported_beside_work_and_on_a_full_night(tmp_repo_vault):
+    harvest_vault(tmp_repo_vault)
+    (tmp_repo_vault / BACKLOG).write_text("# Unread\n\nInvented.\n", encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {
+        "run": True, "why": "1 unprocessed #to-process, 1 harvest logs awaiting a project entity"}
+    (tmp_repo_vault / BACKLOG).unlink()
+    full = plan(tmp_repo_vault, "--force-full")["phases"]["consolidate"]
+    assert full["run"] is True and "1 harvest logs awaiting a project entity" in full["why"]
+
+
+def test_a_basename_matches_on_a_word_boundary_only(tmp_repo_vault):
+    folder = tmp_repo_vault / "notes/10-19 Practice"
+    (folder / "log.md").write_text("# L\n\nInvented.\n", encoding="utf-8")
+    add_item(tmp_repo_vault, "2026-12-01", text="read `backlog.md` or leave it")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["why"] == "1 unprocessed #to-process"       # log.md is not in backlog.md
+    add_item(tmp_repo_vault, "2026-12-01", text="then x-log.md and my.log.md")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is True
+    add_item(tmp_repo_vault, "2026-12-01", text="decide about `log.md`")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
+    sub = folder / "Fire"
+    sub.mkdir()
+    (sub / "memo.md").write_text("# M\n\nInvented.\n", encoding="utf-8")
+    add_item(tmp_repo_vault, "2026-12-01", text="the file notes/10-19 Practice/Fire/memo.md.")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False       # the path in full, ending a sentence, holds it
+    add_item(tmp_repo_vault, "2026-12-01", text="the file memo.md, when due")
     assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
 
 
