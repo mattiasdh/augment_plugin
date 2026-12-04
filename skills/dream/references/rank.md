@@ -1,6 +1,23 @@
 # Dream: prepare the decisions and rank them
 
-Runs as: one subagent on Sonnet, after the conductor has run `night_plan.py` a second time and its `rank` says run (an item was added, updated or changed state since the newest ranking file, or ticks were applied). Reads `reference/statuses.md`. It is the one subagent that writes to the queue, and only through `sweep_queue.py update`, while no other phase writes.
+Runs as: one subagent on Sonnet, after the conductor has run `night_plan.py` a second time and its `rank` says run (an item was added, updated or changed state since the newest ranking file, or ticks were applied). Reads `reference/statuses.md`. It is the one subagent that writes to the queue, and only through `sweep_queue.py update` and `promote_status.py --candidate` (below), while no other phase writes.
+
+## 0. Promotion candidates
+
+Only when `promote.aa_clone` is set in `config.yaml`, and only within what the weekly cap leaves: `promote_status.py <vault> --room` prints the free slots of the 3 promotion items per ISO week that drift and candidates share. The night's `promote-status` phase has already queued drift first, so what is left is yours; at 0, add none. Read the aa clone's domain folders (`aa_memory/<domain>/`, listing and card titles only) to know where a candidate would go, and look for at most that many items from these sources only:
+
+- memory cards of `type` preference or procedure, `scope` global, whose subject matches an aa domain (the card files' frontmatter says type and scope);
+- wiki concepts of `kind` procedure or standard that cite office sources;
+- project entities with decisions dated since the last promotion line, for projects already mapped in `promote.projects` (one decision a candidate, `--key '<date>|<source>|<hash8>'`, `promote_hash.py <vault> <entity> --decisions` gives the keys).
+
+Skip a pair that has any promotion record (`promote_record.py <vault> list`): a `declined` pair is never offered again, unless the person reopens it in a sweep. Add each with the one command below, which refuses (exit 3, nothing written) a pair with a record or a live item and a spent cap, so a refusal is the answer, not an error to work around:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/promote_status.py" <vault> --candidate <item path> --aa-path <proposed aa file> [--key '<decision key>'] --why "<one sentence: what it is and why aa should hold it>"
+```
+
+The item is written prepared: recommendation approve, `on-approve` `promote_record.py . queue ...` (approving queues it for the next `/augment:promote`, nothing is pushed), `on-reject` `promote_record.py . decline ...`. Do not edit those lines afterwards. Report them in the summary as candidates, not as items prepared.
+
 
 The pool is every open, unanswered item, with what the scripts know about each (revision, recommendation, signals, what approving does):
 

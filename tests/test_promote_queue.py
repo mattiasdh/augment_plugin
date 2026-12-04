@@ -313,3 +313,29 @@ def test_promote_status_without_clone_or_credentials_is_one_line_and_exit_0(vaul
               aa_blob="b" * 40, mr="https://example.invalid/mr/2", mr_iid=2, date="2026-11-23")
     r = cli(vault, "--queue", "--date", DAY)
     assert r.returncode == 0 and len([l for l in r.stdout.splitlines() if l.startswith("unreachable")]) == 1
+
+
+# ---- skill text ----
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def test_dream_conducts_promote_status_and_candidates_stay_in_the_cap():
+    dream = read("skills/dream/SKILL.md")
+    assert "7c promote-status" in dream and "phase-7c-promote.md" in dream
+    ref = read("skills/dream/references/phase-7c-promote.md")
+    assert "--queue" in ref and "never fails the night" in ref and "--fetch" in ref and "phases_run" in ref
+    rank = read("skills/dream/references/rank.md")
+    for word in ("--room", "--candidate", "preference or procedure", "procedure or standard", "promote.projects",
+                 "declined", "never offered again", "promote_record.py . decline"):
+        assert word in rank, word
+
+
+def test_sweep_health_reports_promotion_pairs():
+    health = read("skills/sweep/references/health.md")
+    for word in ("more than 14 days", "`proposed`", "`queued`", "held", "superseded"):
+        assert word in health, word

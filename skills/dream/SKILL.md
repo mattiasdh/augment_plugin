@@ -24,11 +24,11 @@ Confirm the tier first (`rules/surfaces.md §The gate`). Through the remote conn
 1. **Fix the run id first**, `run_marker.py <vault> dream --next-id`, and pass it as every `--run <run-id>`.
 2. Plan: `night_plan.py <vault> --json`. Run what its `phases` mark `run`; name each skip with its `why`. Phases 2 and 7 are not in the plan and always run.
 3. Ticks, when planned: `references/apply-ticks.md` (pull, `apply_ticks.py`, commit, push).
-4. Phases 0 to 7b in order:
+4. Phases 0 to 7c in order:
 
 | Phase | `references/` | Model |
 |---|---|---|
-| 0 fold, 1 record, 2 census, 4c compact, 5 conformance, 7 regenerate | `phase-0-fold.md`, `phase-1-record.md`, `phase-2-census.md`, `phase-4c-compact.md`, `phase-5-conformance.md`, `phase-7-regenerate.md` | none: scripts |
+| 0 fold, 1 record, 2 census, 4c compact, 5 conformance, 7 regenerate, 7c promote-status | `phase-0-fold.md`, `phase-1-record.md`, `phase-2-census.md`, `phase-4c-compact.md`, `phase-5-conformance.md`, `phase-7-regenerate.md`, `phase-7c-promote.md` | none: scripts |
 | 3 consolidate, 4 rebuild, 4b restyle, 5's entity read, mints | `phase-3-consolidate.md`, `phase-4-rebuild.md`, `phase-4b-restyle.md` | main model, per item |
 | harvest (in 3), 6 convergence | `phase-6-convergence.md` | Sonnet |
 | 7b memory | `phase-7b-memory.md` | script, then Sonnet |
