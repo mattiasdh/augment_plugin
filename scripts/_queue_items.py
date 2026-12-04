@@ -50,7 +50,7 @@ REBUILD = "queue for rebuild:"
 SUB = "  - "
 PLUGIN_VAR = "${CLAUDE_PLUGIN_ROOT}"
 ALLOWED_SCRIPTS = ("apply_keywords", "apply_aliases", "dismiss_pairs", "record_rename", "note_record",
-                   "source_write", "memory_write", "sweep_queue")
+                   "source_write", "memory_write")
 
 _FIELD = re.compile(r"^[ \t]+[-*+][ \t]+(rev|state|recommendation|on-approve|on-reject|signals):[ \t]*(.*?)[ \t]*$")
 _ANSWER = re.compile(r"\*\*(\d{4}-\d{2}-\d{2}) \(VERIFY, person\)(?:: held\*\* |:\*\* (approve|reject), )"

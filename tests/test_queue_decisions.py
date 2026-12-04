@@ -170,11 +170,27 @@ def test_add_refuses_commands_outside_the_allowed_form(tmp_vault):
                      (APPROVE + " > out.txt", "'>'"),
                      ('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_hubs.py" .', "one of apply_keywords"),
                      ('python3 /tmp/note_record.py .', "one of apply_keywords"),
-                     ("echo approved", "one of apply_keywords")):
+                     ("echo approved", "one of apply_keywords"),
+                     # a nested queue command would wait on its parent's lock and fail
+                     ('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" . resolve CV-1 --note x', "one of apply_keywords")):
         for flag in ("--on-approve", "--on-reject"):
             r = q(tmp_vault, *base, flag, bad, check=False)
             assert r.returncode == 2 and why in r.stderr, (bad, r.stderr)
     assert not (tmp_vault / "augment_wiki" / "verify-queue.md").exists()
+
+
+def test_update_refuses_a_queue_command_in_a_prepared_command(tmp_vault):
+    cid = add(tmp_vault)
+    nested = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" . resolve CV-1 --note x'
+    assert "sweep_queue" not in _queue_items().ALLOWED_SCRIPTS
+    for flag in ("--on-approve", "--on-reject"):
+        r = q(tmp_vault, "update", cid, flag, nested, check=False)
+        assert r.returncode == 2 and "one of apply_keywords" in r.stderr, r.stderr
+    assert "sweep_queue.py\" ." not in read_queue(tmp_vault)
+
+
+def _queue_items():
+    return load("_queue_items")
 
 
 def test_add_without_prepared_fields_keeps_the_plain_shape(tmp_vault):
