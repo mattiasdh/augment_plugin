@@ -105,3 +105,10 @@ def test_real_ledger_replay(tmp_vault):
     shutil.copy(os.environ["AUGMENT_TEST_LEDGER"], hist(tmp_vault))
     r = run(tmp_vault)
     assert r.returncode == 0, r.stderr
+
+
+def test_docstring_names_the_phase_the_conductor_runs_it_in():
+    """Compact is dream phase 4c (skills/dream/references/phase-4c-compact.md), not phase 7 (regenerate)."""
+    doc = SCRIPT.read_text(encoding="utf-8").split('"""')[1]
+    assert "DREAM phase 4c" in doc and "phase 7" not in doc
+    assert (ROOT / "skills" / "dream" / "references" / "phase-4c-compact.md").exists()
