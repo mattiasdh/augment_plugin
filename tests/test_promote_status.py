@@ -374,3 +374,28 @@ def test_default_fetcher_without_glab_uses_urllib(monkeypatch):
     monkeypatch.setattr(ps.urllib.request, "urlopen", lambda req, timeout=20: seen.append(req.full_url) or R())
     assert ps.gitlab_api(9) == {"state": "closed"}
     assert seen == ["https://gitlab.com/api/v4/projects/architectesassoc%2Faa/merge_requests/9"]
+
+
+def test_decision_changed_situation_ignores_other_days_and_follows_same_day_lines(env):
+    v, aa = env
+    line = ph.decision_lines(str(v / ENTITY))[0]
+    dec = "aa_memory/10_projects/P-2026-01_Sample-Pavilion/decisions/2026-11-02_timber.md"
+    propose(v, item=ENTITY, aa_path=dec, item_hash=line["key"].split("|")[2], key=line["key"])
+    pr.record(str(v), "merged", ENTITY, dec, key=line["key"], date="2026-12-02")
+    changed = ENTITY_TEXT.replace("Timber frame chosen over steel", "Timber frame kept")
+    (v / ENTITY).write_text(changed, encoding="utf-8")
+
+    def situation():
+        [a] = ps.status(str(v), None, api=never)["needs_attention"]
+        return a["situation"], a["held"]
+
+    s0, held = situation()
+    assert not held and len(s0) == 8
+    pr.record(str(v), "hold", ENTITY, dec, key=line["key"], item_hash=s0, date="2026-12-03")
+    assert situation() == (s0, True)
+    other_day = changed.replace("## Links", "- 2026-12-01, site: Fence moved [[site-meeting-04]]\n\n## Links")
+    (v / ENTITY).write_text(other_day, encoding="utf-8")
+    assert situation() == (s0, True)                       # a decision of another day: same situation
+    (v / ENTITY).write_text(other_day.replace("Timber frame kept", "Timber frame kept, larch"), encoding="utf-8")
+    s1, held = situation()
+    assert s1 != s0 and not held                           # the same-day line changed again: offered again

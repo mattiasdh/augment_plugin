@@ -62,8 +62,8 @@ item becomes a prepared queue item of type `PR` (never a gate), through `sweep_q
     --aa-path A --to NEW`; `item-missing` and `decision-changed` need a conversation, so the item
     has no `on-approve` (not tickable: answered in a sweep, the work done, then `resolve`) and
     recommendation hold. Their `on-reject` is `promote_record.py . hold ... --hash <situation>`,
-    8 hex of the kind, its detail and, for `decision-changed`, the entity's decision keys
-    (`situation_hash`): a rejected situation is not offered again (the text output marks it
+    8 hex of the kind, its detail and, for `decision-changed`, the keys of the entity's
+    decision lines of that date (`situation_hash`): a rejected situation is not offered again (the text output marks it
     `(held)`) until it changes. A `proposed` pair is not queued for attention (no hold while its MR
     is open); it is offered once the MR merges.
   - `signals` `age=<days since the pair's last line> blocks=no settles=1`.
@@ -196,11 +196,13 @@ def condition(vault, e, state=None, history=None, held=None):
 def situation_hash(vault, e, kind, detail):
     """8 hex naming one needs-attention situation, so a `hold` of it (the item's `on-reject`) keeps
     it from being offered again until it changes: the kind and its detail (the new path, the places
-    that fit), and for `decision-changed` the entity's decision keys now."""
+    that fit), and for `decision-changed` the keys of the entity's decision lines of the record's
+    date (the lines that could be the changed one; a decision of another day is not a change)."""
     parts = [kind, str(detail)]
     if kind == "decision-changed":
         path = os.path.join(str(vault), e["item"])
-        parts += sorted(d["key"] for d in promote_hash.decision_lines(path))
+        day = (e.get("key") or "").split("|")[0]
+        parts += sorted(d["key"] for d in promote_hash.decision_lines(path) if d["date"] == day)
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:8]
 
 
