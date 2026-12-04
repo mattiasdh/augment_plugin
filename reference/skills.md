@@ -58,6 +58,10 @@ The thin SKILL.md names its reference files and where to read them:
 - **Through the connector** (Chat, web, mobile): `vault_read` on the same path. The connector allows the declared root even though it is out of scope.
 - **With neither**: the copies bundled in the package, which carry a stamp line naming the last approved change and a content hash, and the skill says once that it read a snapshot.
 
+## Another plugin's rules
+
+**A skill that writes into another plugin's store reads that plugin's rules where they live, never a copy.** The same drift argument holds across plugins. The plugin's `promote` skill (`skills/promote/`) writes aa cards, so on every run it reads aa's `write` skill, `references/cards.md` and `references/project-folder.md` from the local aa clone, after fetching. augment keeps no copy of aa's card format: aa changes it by its own merge requests, and a stale copy would write wrong cards. `promote` is a plugin skill, not a vault-kept one, so it has no folder under the skills root.
+
 ## Changing a rule
 
 Feedback that changes a rule is proposed as the exact lines to add, change or remove in the reference file, and applied only on the person's approval.

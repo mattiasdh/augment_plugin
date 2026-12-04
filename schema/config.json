@@ -140,6 +140,41 @@
       },
       "required": ["root"],
       "additionalProperties": false
+    },
+    "promote": {
+      "type": "object",
+      "description": "Promotion to aa, the office memory (skills/promote). Optional; without it the promote skill asks for a clone and has no project mapped.",
+      "properties": {
+        "aa_clone": {
+          "type": "string",
+          "description": "Path of the local aa clone the promote skill works in. On a cloud session without one, the skill clones aa into the session's working area and records the path here."
+        },
+        "projects": {
+          "type": "object",
+          "description": "Vault project name to its aa project folder. Filled at the project's first promotion from mdh's answers, never invented, and reused by every later promotion.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[PCR]-",
+                "description": "aa project code, P-AAAA-NN_Slug: P- a project, C- a candidature, R- research."
+              },
+              "phase": {
+                "type": "string",
+                "description": "PROJECT.md's phase, as aa's template names it."
+              },
+              "status": {
+                "type": "string",
+                "description": "PROJECT.md's status, as aa's template names it."
+              }
+            },
+            "required": ["code", "phase", "status"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": true

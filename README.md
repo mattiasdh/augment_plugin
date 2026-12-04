@@ -6,7 +6,7 @@ It is not a Zettelkasten tool and not an automation. The division of labour is f
 
 ## What it gives you
 
-Twelve skills plus a dispatcher, each one verb: seven for the vault, one briefing, one for handing a session's work over, three for the memory layer.
+Thirteen skills plus a dispatcher, each one verb: seven for the vault, one briefing, one for handing a session's work over, three for the memory layer, one for promoting work to aa, the office memory.
 
 | Skill | What it does |
 |---|---|
@@ -23,6 +23,7 @@ Twelve skills plus a dispatcher, each one verb: seven for the vault, one briefin
 | `/augment:remember` | Records how the work is done: a tool's real behaviour, a file convention, a reusable script, a working sequence |
 | `/augment:recall` | Searches that memory before a task a past session may have learned from |
 | `/augment:activate` | Starts a Chat conversation with the vault connected and the memory loaded, since Chat runs no hooks |
+| `/augment:promote` | Promotes a ready item (a wiki note, a project decision, a convention card) to aa as a card proposed by merge request, checked first and recorded both ways, and again when it changes |
 
 Most of the time you do not type these. The skills carry trigger phrases, so asking what the archive knows about something reaches `answer` on its own.
 

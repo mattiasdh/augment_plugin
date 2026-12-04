@@ -66,7 +66,7 @@ Read-only. One row per (item, aa file) pair, with `status`:
 python3 "$S/promote_record.py" <vault> move --item <move.item> --aa-path <move.aa_path> --to <move.to> [--key <key>]
 ```
 
-A closed card after mdh confirms it is gone from aa:
+A closed card after mdh confirms it is gone from aa (the writer allows `closed` from `proposed` only; on exit 3 for a `merged` pair, tell mdh the pair stays as recorded and the view keeps showing it):
 
 ```bash
 python3 "$S/promote_record.py" <vault> closed --item <item> --aa-path <aa path> [--key <key>]
