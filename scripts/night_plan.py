@@ -63,7 +63,8 @@ Each phase wakes on one input, and a night that has none of them skips it:
                  runs `promote_status.py <vault> --aa <clone> --queue`, with `--fetch` only when the
                  clone folder exists; `why` says which). Runs on every night, full or quiet, and
                  not at all when promotion is not configured, a full night included. It never fails
-                 a night: unreachable aa or missing credentials are one report line.
+                 a night: unreachable aa or missing credentials are one report line. Like the
+                 always phases, it does not stop the text header from reading `quiet night`.
     compact, conformance, convergence, report, brief, marker    always. Convergence draws
                  `convergence.slice` candidates (default 7).
 
@@ -569,7 +570,8 @@ def render(result, date):
     """The plan as text: a header, then one line per phase."""
     head = f"night plan {date.isoformat()} ({DAYS[date.weekday()]}): " + (
         "full night" if result["full"] else "quiet night" if all(
-            p["run"] is False or n in ALWAYS for n, p in result["phases"].items()) else "work found")
+            p["run"] is False or n in ALWAYS or n == "promote-status" for n, p in result["phases"].items())
+        else "work found")
     rows = [f"{'RUN ' if p['run'] else 'skip'}  {n:<12} {p['why']}" for n, p in result["phases"].items()]
     return "\n".join([head] + rows)
 

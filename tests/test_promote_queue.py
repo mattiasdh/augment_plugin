@@ -380,3 +380,11 @@ def test_rejected_move_is_held_and_attention_waits_while_proposed(vault):
     [it] = pr_items(vault)
     sq.answer_item(str(vault), it.first.split()[1], "reject", "sweep", day=DATE)
     assert queue_now(vault, ps.datetime.date(2026, 12, 9))["added"] == []
+
+
+def test_a_configured_promotion_leaves_a_quiet_night_quiet(vault, tmp_path):
+    configure(vault, tmp_path / "nowhere")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "night_plan.py"), str(vault), "--date", DAY],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.splitlines()[0].endswith("quiet night")
+    assert any(l.startswith("RUN   promote-status") for l in r.stdout.splitlines())
