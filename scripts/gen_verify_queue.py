@@ -5,9 +5,9 @@ The queue is a CURRENT-STATE dashboard, not an append log. Everything above the
 `## Queued for confirmation` marker (State, Health, Undeclared census) is
 regenerated from index.jsonl on every run, so those numbers are never stale.
 Everything from the marker down is CURATED: the live judgement items, edited only by
-`verify_queue.py` (resolved items move to `verify-queue.archive.md`), plus the previous
+`sweep_queue.py` (resolved items move to `verify-queue.archive.md`), plus the previous
 run's log. That curated tail is preserved as it stands, with three exceptions, all owned by
-`verify_queue.py`: an entry whose id is already in `verify-queue.archive.md` is not carried
+`sweep_queue.py`: an entry whose id is already in `verify-queue.archive.md` is not carried
 (nothing archived is resurrected), every run-log entry but the latest moves to the
 archive, and the pending files in `augment_wiki/observations.pending/` (written by
 `observe.py`) are merged into `## System observations` and deleted. Run from the vault root.
@@ -15,6 +15,7 @@ archive, and the pending files in `augment_wiki/observations.pending/` (written 
 import _cli
 import glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger
 from _gen_util import stamp, load_queue, load_config, scope_of, governing_rule, undecided_folders, display_path, source_path
 from detect_changes import is_source_entry, likely_rename, edited_rename, resolve, nfc
 from collections import Counter
@@ -121,7 +122,7 @@ def skills_section(cfg):
         newer = upd > last and bool(lessons) and not moved_to(sd)
         rows.append(f"- `{d}`: MEMORY.md {facts} line(s), {len(body)} chars, updated {upd or '?'}; "
                     f"last approved change {last or 'none'}"
-                    + ("; **lessons newer than the references: promote the settled ones (step 2b)**" if newer else ""))
+                    + ("; **lessons newer than the references: promote the settled ones (the sweep's memory lane)**" if newer else ""))
     return H + (rows or ["No skill keeps a MEMORY.md yet."])
 
 
@@ -175,7 +176,7 @@ def main():
     # A path that is the likely new half of a pending rename is excluded here even
     # though it has no index entry, the same test the backlog list would otherwise
     # apply. Without this a rename's new path surfaces as ordinary #to-process work
-    # before VERIFY confirms it, and processing it as fresh content would harvest
+    # before SWEEP confirms it, and processing it as fresh content would harvest
     # decisions already collected under the old path a second time (found 2026-09-22,
     # a 34-source project-folder reorganisation into year subfolders).
     pending_rename_targets = set()
@@ -248,7 +249,7 @@ def main():
     pending = undecided_folders(ROOT, cfg)
 
     H = ["# VERIFY / DREAM queue", "",
-         f"Written by DREAM, read at VERIFY. A current-state dashboard, not a log: everything above `{MARK}` is regenerated every run from `index.jsonl` and is never stale. The judgement items and the previous run's log below are curated.", "",
+         f"Written by DREAM, read at SWEEP. A current-state dashboard, not a log: everything above `{MARK}` is regenerated every run from `index.jsonl` and is never stale. The judgement items and the previous run's log below are curated.", "",
          f"Last regenerated: {STAMP}", "",
          "## Harvest (generated)", "",
          "Decision-harvest scope (`harvest.paths`): files processed of total per folder, most incomplete first. Read at the top of every sweep.", ""]
@@ -305,7 +306,7 @@ def main():
     H += skills_section(cfg)
     H += ["", "## Folders awaiting a decision (generated)", ""]
     if pending:
-        H.append("Folders no scope rule has ruled on, at any depth (the highest one with no rule inside it). Each needs one answer at VERIFY step 1, "
+        H.append("Folders no scope rule has ruled on, at any depth (the highest one with no rule inside it). Each needs one answer at SWEEP step 1, "
                  "in scope with a default or `in_scope: false`; either way it leaves this list and "
                  "is not asked again, so what remains here is genuinely unanswered.")
         H.append("")
@@ -328,7 +329,7 @@ def main():
     # at all. Scoped to writes since the last recorded sweep, since that is what the
     # person has not yet seen.
     hist = os.path.join(ROOT, "augment_wiki/history.jsonl")
-    applied, last_verify = [], ""
+    applied, last_sweep = [], ""
     if os.path.exists(hist):
         recs = []
         for line in open(hist, encoding="utf-8"):
@@ -341,16 +342,16 @@ def main():
                 continue
         # Position, not date (matches conformance.py's autonomy audit; fixed together
         # 2026-09-16). history.jsonl is append-only and strictly ordered, so "since the
-        # last sweep" is "after the last verify_run marker in file order", not a date
-        # comparison: a same-day DREAM run after a same-day VERIFY shares that marker's
+        # last sweep" is "after the last sweep marker (`sweep_run`, or the older `verify_run`) in file order", not a date
+        # comparison: a same-day DREAM run after a same-day SWEEP shares that marker's
         # YYYY-MM-DD, and a date-truncated comparison silently dropped it.
-        last_verify_idx = -1
+        last_sweep_idx = -1
         for i, r in enumerate(recs):
-            if str(r.get("kind", "")) == "verify_run":
-                last_verify_idx = i
-                last_verify = str(r.get("id", ""))
+            if str(r.get("kind", "")) in ledger.SWEEP_KINDS:
+                last_sweep_idx = i
+                last_sweep = str(r.get("id", ""))
         for i, r in enumerate(recs):
-            if not r.get("auto") or i <= last_verify_idx:
+            if not r.get("auto") or i <= last_sweep_idx:
                 continue
             applied.append((str(r.get("run", "")),
                             os.path.splitext(os.path.basename(str(r.get("id", ""))))[0],
@@ -364,11 +365,11 @@ def main():
         for rid, slug, note in applied:
             H.append(f"- `{slug}`: {note}  [{rid}]")
     else:
-        H.append("None since the last sweep." if last_verify else
+        H.append("None since the last sweep." if last_sweep else
                  "None recorded. The cycle has written nothing unattended yet.")
     # Memory, read-only: gen_memory_index.py's own report, run with --check so the
     # index is left alone. DREAM's phase 7b acts on these lines, and the sweep's
-    # step 2b decides them. Generated here, and not left to 7b's report alone,
+    # memory lane decides them. Generated here, and not left to 7b's report alone,
     # because on 2026-09-28 and 2026-09-29 the nightly cycle skipped 7b and nothing
     # showed it: every cycle regenerates this header, so memory state now reaches
     # the sweep whether or not the phase ran.
@@ -387,7 +388,7 @@ def main():
         H += ["", "## Memory (generated)", "",
               "The memory layer as `gen_memory_index.py --check` reports it. `LIKELY SAME` pairs "
               "are DREAM's to merge in phase 7b; `DECAY`, `OFFER` and a `DEFECT` it could not fix "
-              "are the sweep's, step 2b. Findings still listed after a night mean phase 7b did not "
+              "are the sweep's memory lane. Findings still listed after a night mean phase 7b did not "
               "act on them.", ""]
         H += [f"- {l.strip()}" for l in mem] or ["- no report"]
     H += ["", ""]

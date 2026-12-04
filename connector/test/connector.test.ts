@@ -63,7 +63,7 @@ print(M.render(json.loads(${JSON.stringify(JSON.stringify(single))}), ""), end="
   it("renders index.md as gen_memory_index.py does", () => {
     const cards = [
       { slug: "b-card", sha: "", body: "", fm: { type: "tool", title: "B", summary: "second", status: "active", scope: ["global"], seen: 1, updated: "2026-09-01 10:00" } },
-      { slug: "a-card", sha: "", body: "", fm: { type: "tool", title: "A", summary: "first, réemploi", status: "active", scope: ["200 CCN"], seen: 3, updated: "2026-08-01 10:00" } },
+      { slug: "a-card", sha: "", body: "", fm: { type: "tool", title: "A", summary: "first, réemploi", status: "active", scope: ["200 Example Hall"], seen: 3, updated: "2026-08-01 10:00" } },
       { slug: "p-card", sha: "", body: "", fm: { type: "preference", title: "P", summary: "pref", status: "active", scope: ["global"], seen: 1, updated: "2026-09-02 10:00" } },
       { slug: "old", sha: "", body: "", fm: { type: "tool", title: "O", summary: "gone", status: "superseded", superseded_by: "a-card", scope: ["global"], seen: 1, updated: "2026-09-02 10:00" } },
     ];
@@ -207,12 +207,12 @@ describe("vault", () => {
 
   it("reads a skill's files under the declared skills root, though the root is out of the wiki's scope", async () => {
     const repo = vaultRepo({
-      "notes/ASSETS/skills/aa-socials/SKILL.md": "---\nname: aa-socials\n---\nThin.",
-      "notes/ASSETS/skills/aa-socials/references/VOICE.md": "Voice rules.",
+      "notes/ASSETS/skills/client-socials/SKILL.md": "---\nname: client-socials\n---\nThin.",
+      "notes/ASSETS/skills/client-socials/references/VOICE.md": "Voice rules.",
       "notes/ASSETS/skillset/x.md": "No.",
     });
-    expect(await vault.read(repo, "notes/ASSETS/skills/aa-socials/references/VOICE.md")).toBe("Voice rules.");
-    expect(await vault.read(repo, "notes/ASSETS/skills/aa-socials/SKILL.md")).toContain("Thin.");
+    expect(await vault.read(repo, "notes/ASSETS/skills/client-socials/references/VOICE.md")).toBe("Voice rules.");
+    expect(await vault.read(repo, "notes/ASSETS/skills/client-socials/SKILL.md")).toContain("Thin.");
     await expect(vault.read(repo, "notes/ASSETS/skillset/x.md")).rejects.toThrow(/not ruled on/);
     expect(vault.skillsRoot({ skills: { root: "../etc" } })).toBe("");
   });
@@ -267,7 +267,7 @@ describe("search.json", () => {
 
   it("finds a note by an alias in its sources' language, accents or not", async () => {
     for (const q of ["réemploi", "reemploi", "hergebruik"]) {
-      expect(await vault.search(withSearch(), q)).toContain("augment_wiki/concept/belgian-reuse-channels.md");
+      expect(await vault.search(withSearch(), q)).toContain("augment_wiki/concept/regional-reuse-channels.md");
     }
     expect(await vault.search(withSearch(), "tempolagen")).toContain("pace-layering.md");
   });

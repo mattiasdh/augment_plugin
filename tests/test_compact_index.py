@@ -116,3 +116,10 @@ def test_promotion_lines_are_not_projected(tmp_vault):
     assert r.returncode == 0, r.stderr
     assert promo["id"] not in index_ids(tmp_vault)
     assert "promotion" in r.stdout
+
+
+def test_docstring_names_the_phase_the_conductor_runs_it_in():
+    """Compact is dream phase 4c (skills/dream/references/phase-4c-compact.md), not phase 7 (regenerate)."""
+    doc = SCRIPT.read_text(encoding="utf-8").split('"""')[1]
+    assert "DREAM phase 4c" in doc and "phase 7" not in doc
+    assert (ROOT / "skills" / "dream" / "references" / "phase-4c-compact.md").exists()

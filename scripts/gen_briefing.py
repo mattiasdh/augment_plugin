@@ -5,7 +5,7 @@ What happened in the vault over a window, read from git and the vault's own file
 the model writing the briefing judges and phrases but never has to dig:
 
 - every commit by kind (the person's own edits in Obsidian or on mobile, and the system's
-  CAPTURE, WRITE, COMMENT, MEMORY, DREAM, VERIFY, PROCESS, MINT, RECORD commits);
+  CAPTURE, WRITE, COMMENT, MEMORY, DREAM, SWEEP, PROCESS, MINT, RECORD commits);
 - the notes the person changed, grouped by project or context as the sources view groups
   them, each with the lines they added (frontmatter left out), the checkboxes added or
   ticked, and the added lines that read like an action (an owner alias from config, or an
@@ -20,8 +20,43 @@ the day before even when one was already written during it; when the previous br
 (`window_until:` in augment_wiki/view/briefing.md) ended earlier than that, within seven
 days, the window reaches back to it so missed days are not lost. Times are read in `briefing.timezone` (UTC unless config.yaml names one). `--date D` reads one calendar day.
 
+Midnight edge: item-id dates (`CV-261204-1`) come from the machine clock (UTC in the nightly routine), ranking and briefing dates use `briefing.timezone`, so an item minted
+just after local midnight can carry the previous UTC date.
+
     gen_briefing.py <vault> [--date YYYY-MM-DD | --since ISO --until ISO]
 
+The review queue's items awaiting the person (`queue_awaiting_person`) are the open ones:
+held items (an answer already given) and items approved and pending a rebuild are answered
+and left out (`ledger.item_state`).
+
+**Your three.** The note ends with the three most important open queue items as tick lines
+(`_ticks.py` holds their shape) that the owner ticks in Obsidian and `apply_ticks.py`
+applies the next night. The ranking phase of the nightly cycle chooses the three and writes
+`augment_wiki/view/briefings/ranking-YYYYMMDD.json` (the briefing morning's date), exactly:
+
+    {"top": [{"id": "CV-261204-1", "rev": 2, "line": "a-note gets Keyword another-note", "tickable": true}],
+     "reasons": {"CV-261204-1": "settles two pairs and blocks the relation batch"}}
+
+`top` lists at most three items, most important first (extra entries are ignored). `id` is
+an open item's id as `sweep_queue.py ranked` prints it; `rev` is the revision it ranked (an entry
+whose item has moved to another revision since is dropped, "changed since ranked", never shown
+with a line written for the old one);
+`line` is one plain English line naming the proposal (no newline; wikilinks allowed), the
+part of the tick line after the id; `tickable` is false when approving needs a conversation
+(a split's target notes, a supersession's wording), and is true otherwise. `reasons` maps an
+id to one line saying why it is in the three; it is carried to the facts as `why` and is
+not written into the tick line. The generator takes the tick line's revision, recommendation
+and reason from the queue itself (never from the ranking file), and drops an entry whose item is no longer
+open or has changed revision. The `your_three` fact holds `items` (each with its ready-made `tick_line`), `dropped`,
+`source` (the newest ranking file dated on or before the morning, since a quiet night skips the ranking phase and
+writes none of its own, or null when there is none, with a `note`) and `markdown`: the whole
+section, to be written into the note as it stands. It is empty when there are no items,
+and then the section is left out.
+
+**The generator never overwrites a briefing.** When the dated file for the morning it would
+write already exists, it prints `already written: <path>`, generates nothing and exits 0:
+the owner's ticks live in that file, and the tick lines are the only part of a generated
+note the owner edits.
 Notes declared `#excluded` never appear, and folders listed in `briefing.skip` are left
 out (`notes/_assets` and `notes/_pdf` by default). Everything else under the source root
 counts, out-of-scope folders included: the briefing is the person's own view of their
@@ -33,6 +68,8 @@ from collections import defaultdict
 _cli.help_guard()
 
 import _memory as M
+import _queue_items as qi
+import _ticks
 import ledger
 from _gen_util import context_of, load_config, skills_root, split_note
 import record_write as R
@@ -86,18 +123,31 @@ def holidays(b, year):
     return out
 
 
-def working(day, b):
-    """(is a working day, why not): a day `briefing.days` lists that is no holiday or closure."""
-    days = [str(d).strip().lower()[:3] for d in (b.get("days") or DAYS[:5])]
+def _days(b):
+    return [str(d).strip().lower()[:3] for d in (b.get("days") or DAYS[:5])]
+
+
+def briefing_day(day, b):
+    """(is a briefing day, why not): a day `briefing.days` lists (mon to fri by default). Holidays and closures
+    do not matter here: a briefing is still written on one."""
+    days = _days(b)
     if DAYS[day.weekday()] not in days:
         return False, f"{DAYS[day.weekday()]} is not a briefing day (briefing.days: {', '.join(days)})"
-    if day in holidays(b, day.year):
-        return False, f"{day.isoformat()} is a holiday or closure (briefing.holidays, briefing.closed)"
     return True, ""
 
 
+def working(day, b):
+    """(is a working day, why not): a day `briefing.days` lists that is no holiday or closure. This is what the
+    look-ahead (and so the conductor's calendar window) lands on; the briefing itself ignores holidays."""
+    ok, why = briefing_day(day, b)
+    if ok and day in holidays(b, day.year):
+        return False, f"{day.isoformat()} is a holiday or closure (briefing.holidays, briefing.closed)"
+    return ok, why
+
+
 def look_ahead(morning, b):
-    """The briefing morning and the next working day after it, with the heading each gets."""
+    """The briefing morning and the next working day after it (the next day `briefing.days` lists that is no holiday
+    or closure), with the heading each gets."""
     nxt = morning + datetime.timedelta(days=1)
     for _ in range(21):
         if working(nxt, b)[0]:
@@ -107,10 +157,40 @@ def look_ahead(morning, b):
     return [{"date": morning.isoformat(), "heading": "Today"}, {"date": nxt.isoformat(), "heading": head}]
 
 
+CALENDAR_STATES = ("ok", "not-attached", "expired", "error")
+CLASS = re.compile(r"[a-z0-9_-]{1,40}")
+CALENDAR_LINES = {
+    "not-attached": "Agenda: the calendar connector is not attached to the nightly routine; "
+                    "attach Microsoft 365 in the routine's settings.",
+    "expired": "Agenda: the Microsoft 365 sign-in has expired; reconnect it in claude.ai Settings, Connectors.",
+    "error": "Agenda: the calendar lookup failed ({cls}); the briefing is complete without it.",
+}
+
+
+def calendar_status(value):
+    """`ok | not-attached | expired | error[:<class>]` as (state, class), or None when it is anything else.
+    The class is short and plain, so connector error text can never reach the note."""
+    state, colon, cls = str(value or "").strip().partition(":")
+    if state not in CALENDAR_STATES or (colon and (state != "error" or not CLASS.fullmatch(cls))):
+        return None
+    return state, cls
+
+
+def calendar_line(value):
+    """The one-line status the page shows for a recorded calendar state; "" for ok or absent (nothing recorded).
+    A value that is present but not a state of ours reads as a failure whose class is unknown."""
+    st = calendar_status(value)
+    if st is None:
+        return CALENDAR_LINES["error"].format(cls="unknown") if str(value or "").strip() else ""
+    if st[0] == "ok":
+        return ""
+    return CALENDAR_LINES[st[0]].format(cls=st[1] or "unknown")
+
+
 def dated_path(day):
     return f"{DATED}/briefing-{day:%Y%m%d}.md"
-SYSTEM = re.compile(r"^(CAPTURE|WRITE|COMMENT|CORRECTION|MEMORY|DREAM|VERIFY|PROCESS|MINT|RECORD|USAGE|BRIEF|"
-                    r"VERIFY\+PROCESS|[A-Z][A-Z+]{2,})\b[: ]")
+SYSTEM = re.compile(r"^(CAPTURE|WRITE|COMMENT|CORRECTION|MEMORY|DREAM|SWEEP|VERIFY|PROCESS|MINT|RECORD|USAGE|BRIEF|"
+                    r"SWEEP\+PROCESS|VERIFY\+PROCESS|[A-Z][A-Z+]{2,})\b[: ]")
 ACTION_WORDS = [
     # EN
     "todo", "to do", "action", "follow up", "check", "send", "ask", "deadline", "asap", "confirm",
@@ -312,22 +392,97 @@ def dream_runs(root, since, until):
     return out
 
 
-def queue_items(root):
+def queue_entries(root):
+    """Every live item of the queue's `## Queued for confirmation` section as an `_queue_items.Item`, in order."""
     p = os.path.join(root, "augment_wiki/verify-queue.md")
     if not os.path.exists(p):
         return []
-    text = open(p, encoding="utf-8").read()
+    text = open(p, encoding="utf-8").read().replace("\r\n", "\n")
     sec = re.split(r"^## Queued for confirmation[ \t]*$", text, maxsplit=1, flags=re.M)
     if len(sec) < 2:
         return []
     body = re.split(r"\n## ", sec[1], maxsplit=1)[0]
-    out = []
+    groups, cur = [], None
     for ln in body.splitlines():
-        m = re.match(r"^- (\S+)\s*\|\s*(.*)$", ln)
-        if m and ledger.QUEUE_ID_RE.fullmatch(m.group(1)):
-            parts = [x.strip() for x in m.group(2).split("|")]
-            out.append({"id": m.group(1), "item": parts[0][:400], "ask": (parts[-1] if len(parts) > 1 else "")[:300],
-                        "link": f"{QUEUE}#Queued for confirmation"})
+        m = re.match(r"^- (\S+)\s*\|", ln)
+        if m:
+            cur = [ln] if ledger.QUEUE_ID_RE.fullmatch(m.group(1)) else None
+            if cur:
+                groups.append(cur)
+        elif cur is not None and ln[:1] in (" ", "\t") and ln.strip():
+            cur.append(ln)                              # a prepared line or a history line of the item
+        else:
+            cur = None
+    return [qi.Item(g) for g in groups]
+
+
+def queue_items(root):
+    """The items awaiting the person: open ones. Held and pending-rebuild items are answered."""
+    out = []
+    for it in queue_entries(root):
+        if it.state != "open":
+            continue
+        id_, text, ask, _ = it.parts()
+        out.append({"id": id_, "item": text[:400], "ask": ask[:300], "link": f"{QUEUE}#Queued for confirmation"})
+    return out
+
+
+_RANKING = re.compile(r"ranking-(\d{8})\.json$")
+
+
+def newest_ranking_path(root, morning):
+    """The newest `ranking-YYYYMMDD.json` dated on or before the morning, vault-relative; None when there is none.
+    A quiet night skips the ranking phase and writes no file of its own, so the briefing reads the last one;
+    `your_three` still drops any entry whose item is no longer open or has changed revision."""
+    d = os.path.join(root, DATED)
+    best = None
+    for name in os.listdir(d) if os.path.isdir(d) else []:
+        m = _RANKING.fullmatch(name)
+        if m and m.group(1) <= f"{morning:%Y%m%d}" and (best is None or m.group(1) > best):
+            best = m.group(1)
+    return f"{DATED}/ranking-{best}.json" if best else None
+
+
+def your_three(root, morning):
+    """The `your_three` fact: the ranking phase's three, checked against the queue as it is now."""
+    rel = newest_ranking_path(root, morning)
+    out = {"source": None, "note": None, "items": [], "dropped": [], "markdown": ""}
+    if rel is None:
+        out["note"] = f"no ranking file on or before {morning:%Y%m%d}: the ranking phase has not run; the section is left out"
+        return out
+    p = os.path.join(root, rel)
+    try:
+        data = json.load(open(p, encoding="utf-8"))
+        top = [t for t in data["top"] if isinstance(t, dict)][:3]
+        reasons = data.get("reasons") or {}
+        if not isinstance(reasons, dict):
+            reasons = {}
+    except (ValueError, KeyError, TypeError) as err:
+        out["note"] = f"{rel} does not read as the ranking format ({err.__class__.__name__}); the section is left out"
+        return out
+    out["source"] = rel
+    open_items = {it.parts()[0]: it for it in queue_entries(root) if it.state == "open"}
+    for t in top:
+        item_id = str(t.get("id", ""))
+        it = open_items.get(item_id)
+        if it is None:
+            out["dropped"].append({"id": item_id, "why": "not an open item in the queue now"})
+            continue
+        if t.get("rev") != it.current_rev:         # the line describes another revision: never paired with this one
+            out["dropped"].append({"id": item_id, "why": "changed since ranked"})
+            continue
+        rec, reason = it.recommendation or (None, None)
+        tickable = it.approve_kind() != "none" and t.get("tickable") is not False
+        line = _ticks.one_line(t.get("line")) or _ticks.one_line(it.parts()[1])
+        out["items"].append({
+            "id": item_id, "rev": it.current_rev, "line": line, "tickable": tickable,
+            "recommendation": rec, "reason": reason, "why": _ticks.one_line(reasons.get(item_id)),
+            "tick_line": _ticks.format_line(item_id, it.current_rev, line, rec, reason, tickable)})
+    if out["items"]:
+        lines = [_ticks.HEADING] + [i["tick_line"] for i in out["items"]]
+        if any(i["tickable"] for i in out["items"]):
+            lines += ["", _ticks.LEGEND]
+        out["markdown"] = "\n".join(lines)
     return out
 
 
@@ -415,8 +570,13 @@ def main():
     ap.add_argument("--since")
     ap.add_argument("--until")
     ap.add_argument("--scheduled", action="store_true",
-                    help="the nightly run: print SKIP and stop on a day briefing.days does not list")
+                    help="the nightly run: print SKIP and stop on a day briefing.days does not list (mon to fri by default; holidays do not skip)")
+    ap.add_argument("--calendar", help="how the calendar lookup went: ok, not-attached, expired or error[:<class>]; "
+                    "recorded in the facts, absent = unknown")
     a = ap.parse_args()
+    if a.calendar is not None and calendar_status(a.calendar) is None:
+        ap.error("--calendar takes ok, not-attached, expired or error[:<class>] with a class of 1 to 40 characters "
+                 f"from a-z, 0-9, _ and -; got {a.calendar[:60]!r}")
     root = os.path.abspath(a.vault)
     if not os.path.isfile(os.path.join(root, M.MARKER)):
         print(f"REFUSED: {root} is not a vault (no {M.MARKER})")
@@ -429,12 +589,17 @@ def main():
         if b.get("enabled") is False:
             print("SKIP: briefing.enabled is false in config.yaml")
             return
-        ok, why = working(now.date(), b)
+        ok, why = briefing_day(now.date(), b)
         if not ok:
             print(f"SKIP: {why}; a briefing asked for by hand still runs")
             return
     since, until, tzname, how = window(root, cfg, a)
     tz = since.tzinfo
+    morning = (until - datetime.timedelta(minutes=1)).date() + datetime.timedelta(days=1) if (a.date or a.since) else now.date()
+    target = dated_path(morning)
+    if os.path.exists(os.path.join(root, target)):
+        print(f"already written: {target}; a briefing is never overwritten (the owner's ticks live in it), so nothing was generated")
+        return
     src = str(cfg.get("source_root") or "").strip("/")
     skip = [str(x).strip("/") for x in ((cfg.get("briefing") or {}).get("skip") or [f"{src}/_assets", f"{src}/_pdf"])]
     sr = skills_root(root, cfg) or ""
@@ -477,14 +642,13 @@ def main():
     for c in cs:
         kinds[c["kind"]] += 1
 
-    morning = (until - datetime.timedelta(minutes=1)).date() + datetime.timedelta(days=1) if (a.date or a.since) else now.date()
-    target = dated_path(morning)
     earlier = [p for p in dated(root) if p != target]
     out = {
         "write_to": target,
         "heading_date": f"{morning:%A} {morning.day} {morning:%B %Y}",
         "previous_briefing": earlier[0] if earlier else None,
         "look_ahead": look_ahead(morning, b) if b.get("calendar", True) is not False else [],
+        "calendar": a.calendar,
         "calendar_owner": b.get("calendar_owner"),
         "calendar_account": b.get("calendar_account"),
         "project_names": project_names(root, ents, cfg),
@@ -499,6 +663,7 @@ def main():
         "skill_memories": sorted({p for c in cs for st, p in c["files"] if sr and p.startswith(sr + "/") and p.endswith("/MEMORY.md")}),
         "nightly_runs": dream_runs(root, since, until),
         "queue_awaiting_person": queue_items(root),
+        "your_three": your_three(root, morning),
         "sessions": sessions(root, cfg, since, tz),
         "usage": {"opens": usage[0], "citations_or_cards_applied": usage[1]},
         "commits": [{k: c[k] for k in ("sha", "at", "kind", "subject")} for c in cs if c["kind"] != "USAGE"],

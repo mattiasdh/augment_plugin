@@ -1,0 +1,191 @@
+[
+ {
+  "query": "takeoff volumes",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/area-versus-volume.md",
+    "score": 6
+   },
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 6
+   },
+   {
+    "id": "augment_wiki/concept/takeoff-software-notes.md",
+    "score": 4
+   }
+  ]
+ },
+ {
+  "query": "métré",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "métré",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "meetstaat tender",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/bill-of-quantities-layout.md",
+    "score": 6
+   },
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-contractor.md",
+    "score": 1
+   }
+  ]
+ },
+ {
+  "query": "reuse",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/material-reuse-channels.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/tension/reuse-versus-warranty.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-renovation.md",
+    "score": 1
+   }
+  ]
+ },
+ {
+  "query": "hergebruik material",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/material-reuse-channels.md",
+    "score": 6
+   },
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/tension/reuse-versus-warranty.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "maîtrise d'ouvrage",
+  "hits": [
+   {
+    "id": "augment_wiki/theme/maitrise-d-ouvrage.md",
+    "score": 6
+   }
+  ]
+ },
+ {
+  "query": "demo",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/material-reuse-channels.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-contractor.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-renovation.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "warranty reuse insurers",
+  "hits": [
+   {
+    "id": "augment_wiki/tension/reuse-versus-warranty.md",
+    "score": 7
+   },
+   {
+    "id": "augment_wiki/concept/material-reuse-channels.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-renovation.md",
+    "score": 1
+   }
+  ]
+ },
+ {
+  "query": "area volume takeoff quantities",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/area-versus-volume.md",
+    "score": 9
+   },
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 9
+   },
+   {
+    "id": "augment_wiki/concept/takeoff-software-notes.md",
+    "score": 8
+   },
+   {
+    "id": "augment_wiki/concept/bill-of-quantities-layout.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "renovation steel frame",
+  "hits": [
+   {
+    "id": "augment_wiki/entity/demo-hall-renovation.md",
+    "score": 5
+   }
+  ]
+ },
+ {
+  "query": "quantity takeoff",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 6
+   },
+   {
+    "id": "augment_wiki/concept/area-versus-volume.md",
+    "score": 3
+   },
+   {
+    "id": "augment_wiki/concept/takeoff-software-notes.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "Réemploi du matériau",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/material-reuse-channels.md",
+    "score": 3
+   }
+  ]
+ },
+ {
+  "query": "nothing relevant xyzzy",
+  "hits": []
+ }
+]

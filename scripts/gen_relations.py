@@ -7,14 +7,14 @@ and not only whether they happen to share a source. Co-citation, shared link
 neighbours and shared Kind are secondary boosters that break ties and lift a
 content match that is also structurally corroborated. Deterministic and
 reproducible: a fixed tokeniser and stopword list, no model call and no
-embeddings, so the overlay is identical run to run. It only proposes; at VERIFY the
+embeddings, so the overlay is identical run to run. It only proposes; at SWEEP the
 model judges the shortlist and a confirmed pair becomes an unsourced `Keywords`
 tag (CONTRACT §7), or a sourced `## Links` relationship where a source states the
 connection. Pairs already tagged in a note's `keywords:` list are excluded.
 
 Decay lane: the inverse of the convergent lane. Existing `Keywords` edges on notes
 recompiled today whose two notes now share almost no content, proposed for REMOVAL
-at VERIFY. Scoped to recompiled notes because a source rewrite is what makes an edge
+at SWEEP. Scoped to recompiled notes because a source rewrite is what makes an edge
 worth re-testing.
 
 Divergent lane: existing `contradicts` edges, as standing tension candidates.
@@ -29,7 +29,7 @@ Run from the vault root in DREAM phase 7.
 
 This is the authoritative description of the mechanism. CONTRACT §12 fixes what
 the view may *do* (it proposes, never writes; a promotion reaches a note only at
-VERIFY); it deliberately does not fix *how* it ranks, because these are tuned
+SWEEP); it deliberately does not fix *how* it ranks, because these are tuned
 numbers and a contract amended to change a weight would soon stop being true.
 
 **Similarity.** A TF-IDF cosine over the note bodies, frontmatter (and with it the
@@ -70,7 +70,7 @@ only ever feed this advisory view, clearly marked, never the sourced graph.
 import _cli
 import datetime, glob, json, math, os, re, sys
 import ledger
-from _gen_util import write_if_changed, read_note, split_note, links_in, fm_block, stamp, load_queue
+from _gen_util import write_if_changed, read_note, split_note, links_in, fm_block, stamp, load_queue, load_config, slice_size
 from collections import Counter, defaultdict
 from itertools import combinations
 _cli.help_guard()
@@ -94,7 +94,7 @@ STATUS = "--status" in sys.argv[1:]
 # its slice from once the lane runs deeper than PRIO_TOP (the display cap on
 # relations.md's own Priority section, kept low there for a readable preview).
 # Before this flag existed, reading the full lane meant importing the module and
-# raising PRIO_TOP in memory, a workaround rather than a supported path (VERIFY,
+# raising PRIO_TOP in memory, a workaround rather than a supported path (SWEEP,
 # 2026-08-28). The view is untouched by this flag, same as --status; the one
 # thing it does write is `augment_wiki/priority-lane.json`, the day's pinned lane
 # (see the flag's own block below), which is tooling state like the dismissal
@@ -138,7 +138,7 @@ STOP = set((
 # The procedure body shape's own scaffolding (note-shape.md: Goal, Preconditions,
 # Steps, Output). Every procedure carries these words by construction, so they
 # inflated the cosine between unrelated procedures and kept one generic cluster
-# resurfacing for five nights (2026-09-25, VERIFY). Measured against every ruling
+# resurfacing for five nights (2026-09-25, SWEEP). Measured against every ruling
 # on record: two more confirmed pairs clear the floor, two fewer declined ones do.
 STOP |= set("goal goals precondition preconditions step steps input inputs output outputs procedure".split())
 
@@ -226,13 +226,14 @@ def read_queue_pending(root, valid):
     if nxt:
         tail = tail[:nxt.start()]
     # An item is outstanding while it awaits the person's answer. A struck item is
-    # resolved, and one answered with hold is held, which is an answer: neither gates a
-    # new slice (`ledger.item_is_held` reads the marker `verify_queue.py hold` writes and the
-    # legacy stamped notes). The entry decides, so a continuation line of a held item
-    # is held with it.
+    # resolved; one answered with hold is held, and an approved one waiting for the
+    # rebuild phase is pending-rebuild: all are answered, none gates a new slice
+    # (`ledger.item_state` reads a prepared item's `state:` line, the marker
+    # `sweep_queue.py hold` writes and the legacy stamped notes). The entry decides, so a
+    # continuation line of a held item is held with it.
     ids, pending_pairs = set(), {}
     for block in load_queue().parse_blocks(tail.splitlines()):
-        if block.kind == "entry" and (block.struck or ledger.item_is_held(block.text)):
+        if block.kind == "entry" and ledger.item_state(block.text) != "open":
             continue
         for line in block.lines:
             idm = QUEUE_ITEM.match(line)
@@ -313,7 +314,7 @@ def main():
         for a, b in combinations(sorted(members), 2):
             shared_src[(a, b)] += 1
 
-    # VERIFY dismissals: a pair the person looked at and declined, persisted in a sidecar
+    # SWEEP dismissals: a pair the person looked at and declined, persisted in a sidecar
     # (relations_dismissed.jsonl) so it never resurfaces in the candidate net. Kept out of
     # index.jsonl and history.jsonl deliberately: this is tooling state, not vault state.
     # A line carries an optional `ruling`: absent or "no-link" means the person
@@ -432,7 +433,7 @@ def main():
     # pair of two already heavily-linked notes is nudged below an equally similar
     # pair that would connect an under-linked note. The coverage lane then picks up
     # each note's single strongest unlinked tie that the similarity top missed, so
-    # a peripheral note gets one candidate judged at VERIFY even when its best pair
+    # a peripheral note gets one candidate judged at SWEEP even when its best pair
     # never rises into the global top. Widens promotion past the same dense core
     # (60% coverage / 40% similarity in a DREAM cycle, DREAM phase 6).
     cands, best = [], {}
@@ -445,12 +446,12 @@ def main():
         neigh = len(links.get(a, set()) & links.get(b, set()))
         # Structural noise filter (VERIFY, 2026-08-27): a project/project or
         # project/organisation pair with no shared source and no shared link
-        # neighbor is the systematic proximity pattern VERIFY has declined dozens
+        # neighbor is the systematic proximity pattern SWEEP has declined dozens
         # of times as a class ("two unrelated projects, no stated connection";
         # "systematic authorship signal"), never once approved. Cosine similarity
         # alone on this pairing is near-guaranteed noise (shared practice/project
         # vocabulary, not a real tie), so it is excluded from the net outright
-        # rather than surfaced and declined again at VERIFY. A pair with at least
+        # rather than surfaced and declined again at SWEEP. A pair with at least
         # one structural corroborator (ss or neigh > 0) still competes normally;
         # only the zero-corroboration case is filtered.
         ka, kb = kind.get(a), kind.get(b)
@@ -642,7 +643,7 @@ def main():
     # AI-prompt procedures) sitting in the lane for weeks as repeated pairwise noise
     # before a theme was minted by hand. Reported, never applied: minting an anchor is
     # a MINT decision with the person present, and the slice is what surfaces it.
-    SLICE = 20
+    SLICE = slice_size(load_config(ROOT))
     CLUSTER_MIN = 3
     hot = Counter()
     for _adj, _c, _a, _b, _lane in prio_pairs[:SLICE]:
@@ -782,14 +783,14 @@ def main():
         # The gate is not "is the net non-empty" (true by construction until fully
         # drained) but "is a presented batch sitting unanswered in the queue right
         # now". A CV-/MB-/SL- id only ever appears in verify-queue.md when a batch
-        # was actually put to the person (VERIFY.md step 5); reading the net's size
+        # was actually put to the person (SWEEP.md step 5); reading the net's size
         # as this signal is what stalled the pass for good the day this flag was
         # introduced (CHANGELOG 2026-08-26). Scoped to the curated tail, the
         # `## Queued for confirmation` marker onward, so a stable id quoted in the
         # generated header above it (there is none today, but nothing guarantees
         # that forever) can never be misread as a live batch.
         # Scoped to an id at the start of a numbered list line ("N. CV-...:"), the
-        # one shape VERIFY step 5 actually presents a live item in. A resolved
+        # one shape SWEEP step 5 actually presents a live item in. A resolved
         # batch's own summary paragraph names ids in prose (which pair was applied,
         # which was overridden) without ever losing them from the file, and a bare
         # \b-bounded match over the whole tail read those mentions as still-open
@@ -800,7 +801,7 @@ def main():
         # An id appearing anywhere on a list line, numbered or bulleted. Both halves of
         # that tolerance are paid for. The list shape came first: a bulleted batch read
         # as absent and would have been drawn over (2026-08-29). The position came
-        # second: VERIFY step 5's format moved the id to the end of the line, since a
+        # second: SWEEP step 5's format moved the id to the end of the line, since a
         # person approves a change to their notes and should read that first, and a gate
         # anchored to the id's position went blind the moment the presentation improved
         # (2026-09-01, caught by --status reporting no batch outstanding against a live
@@ -822,10 +823,10 @@ def main():
         if clusters:
             prio_note += ("; CLUSTER first: " +
                           ", ".join(f"{n} in {k}" for n, k in clusters) +
-                          " of the 20 drawn pairs, an anchor question before a pairwise one")
+                          f" of the {SLICE} drawn pairs, an anchor question before a pairwise one")
         if outstanding and priority_n:
             # The pacing gate holds the backlog, never the priority lane: a candidate
-            # belonging to freshly processed material is proposed at the next VERIFY
+            # belonging to freshly processed material is proposed at the next SWEEP
             # whatever else is open, since holding it until the backlog drains is the
             # delay this lane exists to remove. The backlog stays gated, so the total
             # cannot run away (DREAM phase 6).
@@ -854,7 +855,7 @@ def main():
            "by content similarity (TF-IDF over the note bodies) with co-citation and "
            "shared links as secondary boosters (CONTRACT §12). Deterministic and "
            "advisory: this view proposes, it never writes into a note. A pair is "
-           "promoted into a `Keywords` tag at VERIFY (unsourced, §7), or escalated to "
+           "promoted into a `Keywords` tag at SWEEP (unsourced, §7), or escalated to "
            "a sourced `## Links` relationship where a source states the connection. "
            "Do not edit by hand.", "",
            f"**{backlog} proposals stand here, and none has been judged**: "
@@ -863,14 +864,14 @@ def main():
            "construction, so what is listed is what is owed, not an inventory of what "
            "exists. A pass works a slice of it, never the whole, which is why the net "
            "standing still says nothing about its having been worked.", "",
-           "## Priority (candidates touching a recently compiled note, for VERIFY)", "",
+           "## Priority (candidates touching a recently compiled note, for SWEEP)", "",
            f"**Draw these before the backlog** (DREAM phase 6): every candidate below touches a "
            f"note compiled within the last {FRESH_DAYS} days, so it belongs to material the person "
            "has just had processed and still holds the context for. They are not scored "
            "differently and they also appear in their home lane below; what this lane changes is "
            "the order they are read in, because a note compiled today otherwise enters a net of "
            "hundreds and waits out a backlog that takes many sweeps to drain. This lane is the one "
-           "exception to the pacing gate: it is proposed at the next VERIFY even while an earlier "
+           "exception to the pacing gate: it is proposed at the next SWEEP even while an earlier "
            "batch stands unanswered, since deferring it is the delay the lane exists to remove.", ""]
     if growing:
         out.append("**Oversized anchors, first question of the slice.** A content note (not a theme) "
@@ -905,7 +906,7 @@ def main():
         out.append(f"None. No note has been compiled in the last {FRESH_DAYS} days, so nothing "
                    "outranks the standing backlog this cycle.")
     out += ["",
-           "## Convergent (candidate `Keywords` tags, for VERIFY)", ""]
+           "## Convergent (candidate `Keywords` tags, for SWEEP)", ""]
     if cands:
         for adj, score, c, ss, neigh, sk, a, b in cands[:TOP]:
             bits = [f"similarity {c}"]
@@ -917,10 +918,10 @@ def main():
             out.append(f"- (+{len(cands) - TOP} more below the cut, by descending score)")
     else:
         out.append("None above the similarity floor.")
-    out += ["", "## Coverage (each note's strongest unlinked tie, for VERIFY)", "",
+    out += ["", "## Coverage (each note's strongest unlinked tie, for SWEEP)", "",
             "The wider echelon: for a note whose best tie never rose into the convergent "
             "top, its single strongest unlinked pair, so a peripheral note gets one candidate "
-            "judged rather than staying invisible. Same VERIFY test as convergent, weighed the "
+            "judged rather than staying invisible. Same SWEEP test as convergent, weighed the "
             "same way, but reached by breadth rather than rank. Work these alongside the "
             "convergent lane (roughly 60% coverage, 40% convergent, DREAM phase 6).", ""]
     if coverage:
@@ -928,11 +929,11 @@ def main():
             out.append(f"- [[{a}]] and [[{b}]] (similarity {c}). Candidate: keyword.")
     else:
         out.append("None above the coverage floor.")
-    out += ["", "## Decay (existing `Keywords` edges that may no longer hold, for VERIFY)", "",
+    out += ["", "## Decay (existing `Keywords` edges that may no longer hold, for SWEEP)", "",
             "The inverse of the convergent lane: edges on notes **recompiled today** whose two "
             "notes now share almost no content. A source rewrite can take away what a tag was "
             "promoted for, and nothing else in the system looks back at an edge once written. "
-            "Removal is a VERIFY decision like promotion, never the cycle's: a low cosine says "
+            "Removal is a SWEEP decision like promotion, never the cycle's: a low cosine says "
             "the notes stopped overlapping, not that the person was wrong to connect them. "
             "Confirm with `apply_keywords.py --remove`; a declined removal is recorded "
             "`ruling: keep` and never re-proposed. Sourced `## Links` entries are not scored "
@@ -950,10 +951,10 @@ def main():
             out.append(f"- [[{a}]] contradicts [[{b}]]. Tension candidate.")
     else:
         out.append("None.")
-    out += ["", "## Membership (candidate `Keywords: [[anchor]]`, for VERIFY)", "",
+    out += ["", "## Membership (candidate `Keywords: [[anchor]]`, for SWEEP)", "",
             "Notes whose content matches an anchor's current members but that do not yet "
             "point at it. An anchor is any node two or more notes already keyword-tag: a "
-            "theme, or a concept or entity acting as a gathering point. Confirm at VERIFY, "
+            "theme, or a concept or entity acting as a gathering point. Confirm at SWEEP, "
             "so an anchor gathers its whole topic, not only what was tagged by hand.", ""]
     if memb_props:
         for t in sorted(memb_props):

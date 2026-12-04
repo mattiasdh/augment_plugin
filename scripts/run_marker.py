@@ -9,7 +9,7 @@ else the run reports goes in `--field` pairs or `--phases`; the shape around the
     python3 run_marker.py <vault> <op> [--ran DATE] [--id ID] [--field k=v ...] [--phases JSON]
     python3 run_marker.py <vault> <op> --next-id
 
-    <op>       process, dream, mint, verify, digest, ... (lowercase letters)
+    <op>       process, dream, mint, sweep, digest, ... (lowercase letters)
     --ran      `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`; default the current local time
     --field    one extra key. The value is read as JSON when it parses (3, true, ["a"]),
                otherwise kept as the string. Repeatable.
@@ -22,7 +22,7 @@ else the run reports goes in `--field` pairs or `--phases`; the shape around the
 Prints the new marker's id. Run `compact_index.py` afterwards: markers are skipped by the
 index, but the compaction folds in anything else the session appended.
 
-    python3 run_marker.py . verify --field summary="weekly sweep" --field held=2
+    python3 run_marker.py . sweep --field summary="weekly sweep" --field held=2
     python3 run_marker.py . dream --ran "2026-12-03 04:10" --phases '{"detect": "3 stale", "regenerate": "ok"}'
 
 Exit 0 written, 1 refused (nothing written; the problems are on stderr), 2 usage error.

@@ -18,7 +18,7 @@ The script flags; it does not decide, and it always exits 0. Its findings are th
 
 Then read every drafted file yourself, line by line, against two texts in the clone, read on this run:
 
-- aa's `aa_plugin/rules/access.md`, its Writing section: professional contacts by name, firm and role only; no private personal data; no client dossiers; nothing from JD domains 60 and 90.
+- aa's `access.md` in aa's plugin rules folder, its Writing section: professional contacts by name, firm and role only; no private personal data; no client dossiers; nothing from JD domains 60 and 90.
 - aa's `CONTRIBUTING.md`, "What never goes in".
 
 Add what patterns cannot see: a judgement about a person, a client dossier detail, a contract or fee matter named indirectly, JD 60 or 90 content, a `basis` too vague for a colleague to find the source, a name the patterns read as harmless. A pattern-only check is an anti-goal; so is a model-only one, which is why both run.

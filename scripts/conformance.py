@@ -37,7 +37,7 @@ class firing on every note cannot bury the rest; findings are never collapsed.
     section that does not exist, the residue of a renumbering never re-pointed
   - queue integrity (advisory): a `CV-`/`MB-`/`SL-`/`RM-` id that `verify-queue.md`
     carried at HEAD and carries nowhere now, so an item was dropped by an edit
-    rather than ruled on (VERIFY step 5)
+    rather than ruled on (SWEEP step 5)
   - aliases (defect when not a list of plain names; advisory when an alias no longer
     appears in the note's sources, and a count of notes still without aliases).
   - skills (advisory): under the skills root config.yaml declares, a folder with
@@ -55,6 +55,8 @@ documents link syntax in backticks is not misread as asserting the link; the
 import _cli
 import datetime, glob, json, os, re, shlex, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ledger
+import _ticks
 from _gen_util import split_note, links_in, load_config, scope_of, source_path
 
 ROOT = _cli.vault_arg()
@@ -212,7 +214,7 @@ def main():
     cfg = load_config(ROOT)
     byid = {nfc(e["id"]): e for e in idx}
     findings = []       # defects: fail the run (wiki-layer integrity)
-    advisories = []     # surface to VERIFY, do not fail (source-layer hygiene)
+    advisories = []     # surface to SWEEP, do not fail (source-layer hygiene)
 
     wiki_files = [rel(p) for p in glob.glob(os.path.join(ROOT, "augment_wiki/**/*.md"), recursive=True)]
     wiki_base = {os.path.splitext(os.path.basename(p))[0] for p in wiki_files}
@@ -380,7 +382,7 @@ def main():
     # queue's own "Last regenerated" stamp, which only a real cycle writes: if that
     # says today, a run happened today and owes a marker. Advisory rather than a
     # defect, because a session may legitimately regenerate the header outside a
-    # cycle (a VERIFY refreshing its counts, as this one does), and because the
+    # cycle (a SWEEP refreshing its counts, as this one does), and because the
     # honest repair is to append the marker rather than to reconstruct a timestamp
     # nobody read (CONTRACT §6 bars a typed `created:` for the same reason).
     #
@@ -430,7 +432,7 @@ def main():
     try:
         hp = os.path.join(ROOT, "augment_wiki/history.jsonl")
         auto_since, runs, tag_growth = 0, set(), {}
-        last_verify_id = ""
+        last_sweep_id = ""
         recs = []
         for line in open(hp, encoding="utf-8"):
             line = line.strip()
@@ -441,18 +443,18 @@ def main():
             except ValueError:
                 continue
         # Position, not date. history.jsonl is append-only and strictly ordered, so
-        # "since the last sweep" means "after the last verify_run marker in file
+        # "since the last sweep" means "after the last sweep marker (`sweep_run`, or the older `verify_run`) in file
         # order", never a date comparison: a same-day DREAM run after a same-day
-        # VERIFY carries the same YYYY-MM-DD as the marker it followed, and every
+        # SWEEP carries the same YYYY-MM-DD as the marker it followed, and every
         # date-truncated comparison silently dropped it (found 2026-09-14, fixed
         # 2026-09-16). Position survives same-day recurrence by construction.
-        last_verify_idx = -1
+        last_sweep_idx = -1
         for i, rec in enumerate(recs):
-            if str(rec.get("kind", "")) == "verify_run":
-                last_verify_idx = i
-                last_verify_id = str(rec.get("id", ""))
+            if str(rec.get("kind", "")) in ledger.SWEEP_KINDS:
+                last_sweep_idx = i
+                last_sweep_id = str(rec.get("id", ""))
         for i, rec in enumerate(recs):
-            if not rec.get("auto") or i <= last_verify_idx:
+            if not rec.get("auto") or i <= last_sweep_idx:
                 continue
             auto_since += 1
             runs.add(str(rec.get("run", "")))
@@ -461,7 +463,7 @@ def main():
         if auto_since:
             advisories.append(
                 f"{auto_since} autonomous write(s) across {len(runs)} run(s) since the last "
-                f"recorded sweep{' (' + last_verify_id + ')' if last_verify_id else ''}: audit "
+                f"recorded sweep{' (' + last_sweep_id + ')' if last_sweep_id else ''}: audit "
                 f"them, `undo_run.py . <run-id>` reverts a night")
         # Runaway attaching: one note gaining many tags unattended is what an
         # over-eager anchoring pass looks like from the outside, and it is the failure
@@ -488,6 +490,9 @@ def main():
         # may carry any mark, and a citation must reproduce it or the link breaks),
         # so they are blanked before the prose is judged. WRITE_FLOW §0.
         body_ = _WIKILINK.sub(" ", strip_code(txt_))
+        # A briefing's tick lines (`_ticks.py`) are joined by a middle dot by design, so only those separators are
+        # dropped and the model's words in them are still judged; the owner's own notes under them are not judged.
+        body_ = _ticks.for_typography(body_)
         if "\u2014" in body_:
             findings.append(f"em dash (WRITE_FLOW §2): {p_}")
         if "\u00b7" in body_:
@@ -577,7 +582,7 @@ def main():
         if want != have:
             advisories.append(f"wiki: backlinks disagree with produced (run sync_source_state.py): {i}")
 
-    # fragile source filenames (advisory: renaming a source is a human/VERIFY act)
+    # fragile source filenames (advisory: renaming a source is a human/SWEEP act)
     for p in srcs:
         if p[:-3].endswith(" ") or "  " in os.path.basename(p):
             advisories.append(f"fragile filename (trailing/double space): {p}")
@@ -854,7 +859,7 @@ def main():
         groups = {}
         for a in advisories:
             groups.setdefault(kind(a), []).append(a)
-        print(f"ADVISORIES (surface to VERIFY, non-blocking): {len(advisories)}")
+        print(f"ADVISORIES (surface to SWEEP, non-blocking): {len(advisories)}")
         for k, g in groups.items():
             for a in g[:SHOW]:
                 print("  ~", a)

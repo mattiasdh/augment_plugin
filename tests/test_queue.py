@@ -1,4 +1,4 @@
-"""The curated queue has one owner: verify_queue.py and observe.py, the gate that reads it, the generator that preserves it."""
+"""The curated queue has one owner: sweep_queue.py and observe.py, the gate that reads it, the generator that preserves it."""
 import datetime
 import importlib.util
 import json
@@ -24,7 +24,7 @@ def run(script, *args, check=True):
 
 
 def q(vault, *args, check=True):
-    return run("verify_queue.py", vault, *args, check=check)
+    return run("sweep_queue.py", vault, *args, check=check)
 
 
 def write_queue(vault, tail, header=HEADER):
@@ -81,7 +81,7 @@ Self-improvement items.
 """
 
 
-# ---- verify_queue.py ----
+# ---- sweep_queue.py ----
 
 def test_add_assigns_new_form_id(tmp_vault):
     r1 = q(tmp_vault, "add", "--type", "Q", "--text", "Invented question", "--ask", "Say yes.")

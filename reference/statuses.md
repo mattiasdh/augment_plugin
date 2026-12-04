@@ -10,12 +10,15 @@ The first two are the person's declared intent. The rest are written by the syst
 |---|---|---|
 | `#to-process` | queued for processing | person |
 | `#excluded` | never process, permanent exclusion | person |
+| `#held` | the person's hold on a source in the backlog: it waits, and does not wake the nightly consolidate phase | person |
 | `#processed #linked` | processed, and at least one wiki note cites it | `process`, through `sync_source_state.py` |
 | `#processed #unlinked` | processed, but no wiki note cites it | `process`, through `sync_source_state.py` |
 | `deleted` (index only) | the file was removed from the source tree by the person | `record_rename.py`, nightly or at the sweep |
 | `renamed` (index only) | the path was retired on a rename; a fresh entry carries the new path | `record_rename.py`, nightly or at the sweep |
 
 The status carries two dimensions so both are filterable at a glance: a **lifecycle** tag and, for a processed source, a **linkage** tag. The linkage mirrors what the index already knows and is duplicated onto the source only so the person can filter unlinked material directly in their editor.
+
+**Holding a backlog source is a ruling written on the source.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/source_write.py" <vault> set <path> augment "#held"` (the connector's `source_set` does the same); the nightly plan then counts it as held, not as work, and a held or excluded source is reported apart from the unprocessed. Removing the tag, or setting `#to-process`, releases it. An open or held queue item that names the source holds it too, but only while the item lives; the tag is what lasts.
 
 `#excluded` is the confidentiality escape hatch. Client-sensitive material is excluded by declaration, not by hoping the compiler behaves.
 
@@ -42,7 +45,7 @@ The line is written by `scripts/sync_source_state.py` (formerly `sync_backlinks.
 
 **An exceptional deletion is recorded and signalled**: a declared folder or subfolder emptied, five or more sources gone in one night, or a source wiki notes cite. The command queues the signal itself, a `Q` item the cycle copies into its report and the next briefing, naming the commit that removed the files and the `git restore --source=<commit>^ --worktree -- <paths>` line that brings them back unstaged, so a mistaken bulk delete is noticed while it is cheap to undo. **Only an uncertain rename is queued for the person**: several candidates, an edited rename git does not show (as on a shallow clone), or a vault-wide match git does not show or that lies out of scope. Recording it follows their answer (`record_rename.py <vault> 'OLD' '=>' 'NEW'`, the line the command prints for a single match).
 
-A recorded write is reversed by recording the reverse, never by editing the ledger, since the disk still shows the move: `undo_run.py` prints the commands for a night's renames and deletions; none of them stages anything, and `verify_close.py` commits the files the ledger records as moved, restored or deleted. A recorded path back on disk is reported `REAPPEARED` and re-activated with `--restore PATH`.
+A recorded write is reversed by recording the reverse, never by editing the ledger, since the disk still shows the move: `undo_run.py` prints the commands for a night's renames and deletions; none of them stages anything, and `sweep_close.py` commits the files the ledger records as moved, restored or deleted. A recorded path back on disk is reported `REAPPEARED` and re-activated with `--restore PATH`.
 
 Where a deleted source **produced wiki notes**, the citation kept overnight is the least destructive of three honest options, and the sweep may still choose another: keep the note and let its citation stand as a record of what was read, rebuild it from the remaining sources, or supersede it (`--deleted OLD --keep|--rebuild|--supersede`). The derived layer must not quietly repair itself around a source the person chose to remove.
 

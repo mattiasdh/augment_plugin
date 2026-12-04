@@ -79,7 +79,7 @@ On every run, after the fetch, read from `$AA`:
 - `aa_plugin/skills/write/SKILL.md`, sections 1 to 3 (and section 4 for the MR's destination and alternative);
 - `aa_plugin/skills/write/references/cards.md`;
 - for a project: `aa_plugin/skills/write/references/project-folder.md` and the templates in `aa_plugin/skills/write/assets/` (`decision.md`, the `PROJECT.md` template);
-- for the check: `aa_plugin/rules/access.md` (its Writing section) and `CONTRIBUTING.md` ("What never goes in").
+- for the check: `access.md` in aa's plugin rules folder (its Writing section) and `CONTRIBUTING.md` ("What never goes in").
 
 Never from a copy in augment. aa's format changes by its own merge requests, and a stale copy writes wrong cards.
 

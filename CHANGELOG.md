@@ -2,6 +2,73 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-04 Rev. A
+
+### Bug fix
+
+**Your three no longer vanishes on a quiet night.** A quiet night skips the ranking phase and writes no `ranking-YYYYMMDD.json`, so the briefing found none and left the section out. `your_three`, and the check that keeps a tick off an item the ranking marks not tickable, now read the newest ranking file dated on or before the briefing morning; an entry whose item is no longer open or has changed revision is still dropped.
+
+**An item added the day the ranking is dated is ranked.** The night plan compared an item's birth date with `>` the ranking's date, so such an item never woke the ranking phase; it now uses `>=`.
+
+**Briefings are written on weekdays, holidays included, and the look-ahead skips holidays.** The one check that served both "is this a briefing day" and "next working day" is two: `briefing.days` (mon to fri by default; the all-seven default of the first release is reverted) decides whether a briefing is written, and a holiday or closure does not stop one. The look-ahead, and with it the conductor's calendar window, goes to the next listed day that is no holiday or closure. This corrects the v2026-12-04 entry, which said briefings no longer skip weekends and holidays.
+
+**Conformance judges the model's words in a tick line.** Only the middle-dot separators of a tick line are exempt from the typography check, so an em dash or an unpaired en dash in the line's text is flagged; the owner's own lines in "Your three" (a note or sub-bullet under a tick, free prose) are not judged.
+
+**A mark changed after it was applied is reported.** When the owner edits the mark on an item an earlier briefing already applied, `apply_ticks.py` prints `IGNORED ... already applied as <verdict>` instead of saying nothing; nothing runs twice. A rebase conflict in the queue, its archive or the ledger during the tick phase stops it, names the item id and is never resolved by hand.
+
+**A cached "behind" freshness result exits as the fetch that made it did.** The freshness check's cache stores the exit code with the result.
+
+**The public repository carries no names from the owner's vault.** The adoption checklist no longer names the vault's files and queue ids, and test fixtures and examples use invented names.
+
+### Change
+
+The per-item loops of consolidation and rebuild stop starting new items at about 75% of the session budget (it was 90%), so convergence, the report, the ranking, the briefing and the run marker still fit. The conductor's sentence that ranking always runs now says it runs when the plan says so. The midnight edge (item-id dates come from the machine clock, ranking and briefing dates from `briefing.timezone`) is documented in `gen_briefing.py`. The evals README records 49 cases.
+
+## v2026-12-04
+
+### New
+
+**The night checks what it has to do before it does it.** `night_plan.py` reads the vault and decides, phase by phase, which parts of the nightly cycle are needed, and says why in one line each (`3 drift, 1 rename`, `no tick to apply`). A quiet night skips the model phases that have nothing to work on; the cheap script phases, the report, the briefing (on its weekdays) and the run marker always run. It runs no git and writes nothing. Sources you have already ruled on (`#held`, `#excluded`, or named by an open or held queue item) no longer wake consolidation every night.
+
+**The nightly cycle is a short conductor with the phases in references.** `dream` now holds the order, the checks and the rules, and loads each phase's reference only when that phase runs. Each phase names its model: scripts for fold, record, census, compact, conformance and regenerate; the main model, one item at a time, for consolidating, rebuilding, restyling and minting; Sonnet for harvest, convergence, the memory pass, ranking and the briefing. A phase that fails is reported as a critical error and the report, ranking, briefing and run marker still happen. The run marker now records which phases ran or were skipped, the model per phase and the duration.
+
+**The weekly queue arrives prepared, and the daily briefing ends with "Your three".** Every item the night may not decide alone is queued with a recommendation and the exact commands approving it runs (`rev`, `state`, `on-approve`, `on-reject`). The briefing ends with the three most important open items as tick lines: `[x]` approves, `[-]` rejects, `[>]` holds, and an unticked line stays open. The next night applies each tick once, through the same queue answer a sweep uses (`sweep_queue.py answer ID approve|reject|hold --channel tick|sweep`), so the first answer wins and a second one reports the item already settled. A tick applies only to the revision it showed; an item that changed since, or an unreadable mark (`[ -]`, `[xx]`), is never applied, and a newer unreadable mark stops an older tick on the same item from applying in its place. Items that need a conversation (a split's targets, a supersession's wording) carry no box and end `answer in a sweep`. `ranking-YYYYMMDD.json` records the night's choice. Prepared commands are limited to a short list of plugin scripts, run without a shell, from the vault root.
+
+**The briefing is written on weekdays, holidays included, and a calendar that does not work says why.** The nightly run writes it on every day `briefing.days` lists (mon to fri by default) and no longer skips a holiday or closure; those only steer the calendar look-ahead, which lands on the next listed day that is neither (Friday looks ahead to Monday, the day before a holiday past it). A calendar lookup that fails is diagnosed, not hidden: `not-attached` (the connector is not attached to the nightly routine), `expired` (the Microsoft 365 sign-in has run out; reconnect it in claude.ai Settings, Connectors) or `error:<class>` (for instance `error:wrong-account`). Each prints one plain line at the top of the page with the fix; a fully working calendar prints nothing. The briefing is complete either way.
+
+**`verify` is now `sweep`.** Claude has its own verify command, so the weekly review is `/augment:sweep` and its closing script is `sweep_close.py` (commit prefix `SWEEP YYYY-MM-DD:`, run marker `sweep-run-<date>`). `verify_close.py` and `verify_queue.py` stay as deprecated wrappers for one release; `gen_verify_queue.py` keeps its name, as the live generator of the queue's header. A sweep now opens with the decisions, answers the prepared list, then runs the checks. A close with `--id` writes its marker for answers given in the sweep even when nothing else changed, and a second close the same day counts only a new answer.
+
+**`#held` is an allowed source status.** `source_write.py <vault> set <path> augment "#held"` marks a source you have ruled on and want left alone for now; the night counts it as ruled and reports `N held, M excluded`. Removing the tag, or setting `#to-process`, releases it. The connector's `source_set` accepts it too.
+
+**Reads go through `vault_query.py`.** `answer`, `discuss`, `write`, `brief` and the other reading steps ask a ranked query (the Python twin of the connector's `vault_search`, same scoring, same order, pinned by a shared test) instead of loading all of `index.jsonl`, about 97k tokens a question on this vault. A real question returns 0.8 to 1.1k tokens. It lists matching sources with the notes and widens a query that finds nothing once before saying the wiki holds nothing.
+
+### Change
+
+**Skills are lean and their descriptions are short.** Branch-only content moved from the always-read skill bodies into each skill's own `references/` (the sweep body is 8.0 KB, the conductor 6.0 KB), the shared rules are cited by section, and every skill description is a short trigger statement that is no longer cut off in the skill list. The routing evals pass 49 of 49 at this release.
+
+**The hooks are light.** The freshness check fetches at most every two minutes, stays silent when the clone is current and says so once when it is ahead or cannot confirm; the writing-rules reminder fires once per session and again after compaction instead of on common words; the session-start memory list is capped.
+
+**`rules/surfaces.md` is restructured by tier.** It is organised Tier 1, Tier 2 and Connector, so a skill reads one column, and it gained the sweep `answer` row (`sweep_queue.py answer ID approve|reject|hold --channel sweep`) and the `vault_query` row. This file is shared with the other plugin that carries it: that plugin should take the same two rows.
+
+**Convergence runs every night on a slice of 7** (it was a fixed 20), read from `convergence.slice` in `augment_wiki/config.yaml`; the night plan lists apply_ticks first so an approved rebuild is tonight's work.
+
+### Bug fix
+
+**A briefing's tick lines no longer fail conformance.** The tick lines are joined by a middle dot, which the typography check on wiki notes refused, so the first briefing with "Your three" would have failed the nightly conformance phase and the sweep close. Tick lines are now left out of that check; a middle dot in the briefing's prose is still flagged.
+
+### Adoption checklist for the vault owner
+
+These are changes in your vault. Make them, or approve them; the plugin does not.
+
+1. Set `plugin_version: v2026-12-04 Rev. A` in `augment_wiki/config.yaml`.
+2. Keep `briefing.days` at mon to fri (the default; the briefing is written on those days only). A holiday or closure does not skip the briefing: `briefing.holidays` and `briefing.closed` only keep the calendar look-ahead off those days. To go without a briefing on certain days, take them out of `briefing.days`; no setting skips a single date.
+3. Set `convergence.slice: 7`.
+4. Add `augment_wiki/*.lock` to the vault `.gitignore` before the first sweep (`.ledger.lock` and `.queue.lock` are written while a command runs, and a sweep closes with `git add`).
+5. Update the vault `CLAUDE.md`: say sweep where it says verify (the working agreements name `/augment:wiki` routing to `verify`).
+6. Update the nightly routine's prompt to the conducted cycle, with your go-ahead (it is not changed for you), and attach the Microsoft 365 connector to the routine if you want the agenda.
+7. Tag `#held` on the sources the rehearsal report lists (kept outside this repository), once you confirm them. Each is counted as unprocessed work by the night plan, so it wakes consolidation every night until tagged. Sources that need `#excluded` instead are named there too, and filed captures are tagged only if you say so.
+8. Deploy the connector: `cd connector && npm ci && npx wrangler deploy`. `#held` and the search output changed.
+
 ## v2026-12-03 Rev. A
 
 ### Change
@@ -50,7 +117,7 @@ Final-review fixes:
 
 ### Change
 
-**A vault skill can move into a plugin and keep its lessons in the vault.** A SKILL.md with `moved_to: <plugin>` in its frontmatter marks a folder that now holds only the skill's MEMORY.md and a stub: `package_skill.py --all` and `--check` pass over it, naming it is refused with the plugin's name, and `skill_memory.py` and the connector's `skill_memory_get`/`skill_memory_update` still read and write its lessons. First use: `archicad-tapir-ifc`, moved to the `archicad` plugin. Documented in `reference/skills.md`; tests in `tests/test_package_skill_moved.py`.
+**A vault skill can move into a plugin and keep its lessons in the vault.** A SKILL.md with `moved_to: <plugin>` in its frontmatter marks a folder that now holds only the skill's MEMORY.md and a stub: `package_skill.py --all` and `--check` pass over it, naming it is refused with the plugin's name, and `skill_memory.py` and the connector's `skill_memory_get`/`skill_memory_update` still read and write its lessons. First use: a skill moved to another plugin. Documented in `reference/skills.md`; tests in `tests/test_package_skill_moved.py`.
 
 ## v2026-11-03
 
@@ -68,7 +135,7 @@ Final-review fixes:
 
 ### New
 
-**A prep card for each of today's meetings.** `meeting_prep.py` takes the calendar's events (subject, times, location, attendees' domains) and matches each to a project by its title first: the project number, or the folder's name, title or aliases, half its words sufficing, with a tie matching nothing, so a bare "Elia" names no project. Only when the title names none, it matches by the attendees' email domains: those declared in `briefing.project_domains`, then those found in the project's notes, leaving out the office's own (`briefing.own_domains`) and public mail providers; domains are used for matching and never written. For a matched meeting it returns the last `briefing.prep_meetings` (3) meeting notes by the date in their file name (`2026-10-27`, `2025_01_07`, `220_240507_`), the project note's decisions since the oldest of them, the open items (unticked tasks and action-marked lines, merged across meetings, with `open_since`, dropped when a later note ticks or marks them done, `mine` when they name the person) and the items to discuss, and an agenda link that opens a new conversation drafting the agenda from those notes. The brief skill turns it into a card under Today: links to the last meetings, one sentence from the decisions, at most three open items (the person's own first) and two to discuss, and the agenda link; the page shows it as a fold-out block. Every project folder with a number now counts for matching, not only those with a wiki note.
+**A prep card for each of today's meetings.** `meeting_prep.py` takes the calendar's events (subject, times, location, attendees' domains) and matches each to a project by its title first: the project number, or the folder's name, title or aliases, half its words sufficing, with a tie matching nothing, so a bare client name names no project. Only when the title names none, it matches by the attendees' email domains: those declared in `briefing.project_domains`, then those found in the project's notes, leaving out the office's own (`briefing.own_domains`) and public mail providers; domains are used for matching and never written. For a matched meeting it returns the last `briefing.prep_meetings` (3) meeting notes by the date in their file name (`2026-10-27`, `2025_01_07`, `220_240507_`), the project note's decisions since the oldest of them, the open items (unticked tasks and action-marked lines, merged across meetings, with `open_since`, dropped when a later note ticks or marks them done, `mine` when they name the person) and the items to discuss, and an agenda link that opens a new conversation drafting the agenda from those notes. The brief skill turns it into a card under Today: links to the last meetings, one sentence from the decisions, at most three open items (the person's own first) and two to discuss, and the agenda link; the page shows it as a fold-out block. Every project folder with a number now counts for matching, not only those with a wiki note.
 
 ## v2026-10-31 Rev. A
 

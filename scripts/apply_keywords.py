@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply, or remove, confirmed convergence pairs as `Keywords` tags (VERIFY step 5, CONTRACT §7).
+"""Apply, or remove, confirmed convergence pairs as `Keywords` tags (SWEEP step 5, CONTRACT §7).
 
 Given one or more `slugA::slugB` pairs the person has confirmed, writes `[[slugB]]`
 into slugA's frontmatter `keywords:` list. **The tag is directional and one-way by
@@ -16,12 +16,12 @@ a tag already present is left alone.
 
 `--remove` reverses the operation for a pair whose edge no longer holds, the decay lane's
 proposal (CONTRACT §12). It drops the tag in the same direction it would write it, empties a `keywords:` key rather
-than leaving `[]` behind, and bumps `updated:`. Removal is a person's decision at VERIFY,
+than leaving `[]` behind, and bumps `updated:`. Removal is a person's decision at SWEEP,
 never a cycle's, and it is the one place this system takes something away rather than
 superseding it: an unsourced tag carries no statement, so there is nothing to supersede,
 and the removal is recoverable from git and from the note's history entry.
 
-Pinned so the recurring VERIFY step is not a hand-edit across twenty files, which
+Pinned so the recurring SWEEP step is not a hand-edit across twenty files, which
 is where a bidirectional tagging goes wrong (a tag added on one side only, a
 a missing `keywords:` key, a forgotten stamp). It writes `Keywords` tags only, the
 unsourced Tier-2 layer; it never writes a sourced `## Links` relationship, which
@@ -35,7 +35,7 @@ edit can invalidate: candidate scores in `relations.md` are computed against
 current membership, and a theme's body is built directly from the `Keywords`
 back-references it just gained or lost. Without this the view a person reads
 right after approving a batch is still the one from before it, until the next
-DREAM run catches up (a real gap: VERIFY's own 2026-08-16 membership batch left
+DREAM run catches up (a real gap: SWEEP's own 2026-08-16 membership batch left
 `relations.md` stale for four hours, and the held items it queued cited scores
 that had already moved). A run where every pair was already applied, or every
 `--remove` already absent, changes nothing and skips the regeneration.
@@ -252,7 +252,7 @@ def main():
         sys.exit("error: --no-link is only valid with --remove")
     if not dry and not reason:
         sys.exit("error: --reason is required: every write reaches the ledger, and a write "
-                 "with no recorded reason cannot be audited at VERIFY")
+                 "with no recorded reason cannot be audited at SWEEP")
 
     # resolve all slugs first, so a typo fails before any write
     paths = {}
@@ -261,7 +261,7 @@ def main():
             if s not in paths:
                 paths[s] = locate(root, s)
 
-    # `--dry-run` states the writes without making them, so VERIFY step 5 can put the
+    # `--dry-run` states the writes without making them, so SWEEP step 5 can put the
     # actual edit to the person instead of describing the convention in prose. The
     # shape is one line per candidate, opening with the note being changed and saying
     # the change in words; four rewrites stand behind it (INCIDENTS, 2026-08-30 and

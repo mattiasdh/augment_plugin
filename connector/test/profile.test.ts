@@ -153,12 +153,12 @@ describe("the connector's ledger writes", () => {
     }
   });
 
-  it("source_set writes only the four statuses", async () => {
+  it("source_set writes only the five statuses", async () => {
     const repo = repoWith({ "notes/40_LIBRARY/a.md": "---\naugment: \"#to-process\"\n---\n# A\n" });
-    for (const v of ["#processed #linked", "#processed #unlinked", "#excluded", "#to-process"])
+    for (const v of ["#processed #linked", "#processed #unlinked", "#excluded", "#held", "#to-process"])
       await w.sourceSet(repo, { path: "notes/40_LIBRARY/a.md", key: "augment", value: v }, BY);
     for (const v of ["#processed", "#linked", "#processed  #linked", "#x", "processed", "#linked #processed"])
-      await expect(w.sourceSet(repo, { path: "notes/40_LIBRARY/a.md", key: "augment", value: v }, BY), v).rejects.toThrow(/augment must be one of #to-process, #excluded, #processed #linked, #processed #unlinked/);
+      await expect(w.sourceSet(repo, { path: "notes/40_LIBRARY/a.md", key: "augment", value: v }, BY), v).rejects.toThrow(/augment must be one of #to-process, #held, #excluded, #processed #linked, #processed #unlinked/);
     await w.sourceSet(repo, { path: "notes/40_LIBRARY/a.md", key: "updated", value: "2026-10-03 09:15" }, BY);
   });
 

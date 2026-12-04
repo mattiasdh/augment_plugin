@@ -1,5 +1,5 @@
 /**
- * The connector's column of the plugin's `rules/surfaces.md` table: the same file
+ * The connector's section of the plugin's `rules/surfaces.md` (The connector): the same file
  * primitives Tier 2 has through Obsidian and `augment-runner`, under the same
  * Never list, checked here in code.
  *
@@ -199,7 +199,7 @@ async function sourceFor(repo: Repo, path: string): Promise<string> {
 }
 
 /** The statuses a source's `augment:` takes, as `source_write.py` STATUSES: anything else, a typo included, is refused. */
-export const STATUSES = ["#to-process", "#excluded", "#processed #linked", "#processed #unlinked"];
+export const STATUSES = ["#to-process", "#held", "#excluded", "#processed #linked", "#processed #unlinked"];
 
 const VALUE: Record<string, RegExp> = {
   augment: new RegExp(`^(?:${STATUSES.join("|")})$`),

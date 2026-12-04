@@ -177,7 +177,7 @@ def test_sync_backlinks_is_a_deprecated_alias(tmp_vault, monkeypatch, capsys):
     assert b'augment: "#processed #linked"' in get(tmp_vault)
 
 
-# source_write.py set: the augment value must be one of the four forms.
+# source_write.py set: the augment value must be one of the five forms.
 
 def test_source_write_rejects_bad_status(tmp_vault, monkeypatch, capsys):
     import source_write
@@ -188,12 +188,24 @@ def test_source_write_rejects_bad_status(tmp_vault, monkeypatch, capsys):
     assert "REFUSED" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("value", ["#to-process", "#excluded", "#processed #linked", "#processed #unlinked"])
-def test_source_write_accepts_the_four_forms(tmp_vault, monkeypatch, value):
+@pytest.mark.parametrize("value", ["#to-process", "#held", "#excluded", "#processed #linked", "#processed #unlinked"])
+def test_source_write_accepts_the_five_forms(tmp_vault, monkeypatch, value):
     import source_write
     put(tmp_vault, BODY)
     assert cli(source_write, monkeypatch, tmp_vault, "set", SOURCE_ID, "augment", value) == 0
     assert f'augment: "{value}"'.encode() in get(tmp_vault)
+
+
+def test_a_held_source_is_left_untouched_by_the_sync(tmp_vault, monkeypatch):
+    import source_write
+    other = "notes/10-19 Practice/held-backlog.md"
+    put(tmp_vault, b"# Held\n\nInvented.\n", other)
+    assert cli(source_write, monkeypatch, tmp_vault, "set", other, "augment", "#held") == 0
+    held = get(tmp_vault, other)
+    assert b'augment: "#held"' in held
+    put(tmp_vault, b"---\naugment: '#processed #linked'\nwiki: [\"[[sample-concept]]\"]\n---\n" + BODY)
+    assert sync_source_state.sync(str(tmp_vault)) == (0, 1)      # only the indexed source is looked at
+    assert get(tmp_vault, other) == held
 
 
 def test_source_write_set_leaves_other_keys_unvalidated(tmp_vault, monkeypatch):

@@ -7,7 +7,7 @@ description: Promote to aa, naar aa, promouvoir vers aa, office memory, kantoorg
 
 **augment is where the work happens; aa receives it when mdh judges it ready.** Promotion is a repeating one-way sync: an item promoted once is promoted again when it changes in augment, as a new merge request carrying only the change. aa changes only by merge request, and mdh merges.
 
-Promotion runs in Claude Code with a shell, on the vault (Tier 1, `rules/surfaces.md`), with a local clone of aa. From Chat or the connector, say it cannot run there and point to a Code session on the vault. Run the freshness check first (`rules/freshness.md`). Read `rules/write-flow.md` before drafting: a card is prose the person will sign off.
+Promotion runs in Claude Code with a shell, on the vault (`rules/surfaces.md §Tier 1, the filesystem`), with a local clone of aa. From Chat or the connector, say it cannot run there and point to a Code session on the vault. Run the freshness check first (`rules/freshness.md §Freshness`). Read `rules/write-flow.md §1. Before drafting: know the reader` and the passes after it before drafting: a card is prose the person will sign off.
 
 ## What is asked
 

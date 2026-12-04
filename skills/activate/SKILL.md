@@ -1,6 +1,6 @@
 ---
 name: activate
-description: Start a conversation with the augment vault connected and its memory loaded. Use when the person says activate augment, start augment, load my memory or connect the vault, typically at the start of a Chat conversation, where no session-start hook runs. Confirms the tier, checks freshness, and loads the memory cards that apply. Also turns memory off for the rest of a conversation when the person asks to go off the record.
+description: Use when the person says activate augment, start augment, load my memory or connect the vault, typically at the start of a Chat conversation where no session-start hook runs, or asks to go off the record. Confirms the tier, checks freshness and loads the memory cards that apply, or turns memory off.
 ---
 
 # Activate
@@ -9,7 +9,7 @@ description: Start a conversation with the augment vault connected and its memor
 
 ## Procedure
 
-**1. Confirm the tier** as `rules/surfaces.md` sets out. When no local tier is reachable and the augment connector's tools are in the session (Chat on the web or the phone, or a Code or Cowork session opened away from the vault), its `activate` tool does steps 1 to 3 at once: call it, and follow the connector's column of the table from then on. Otherwise: `augment-runner` `status`, then `augment_wiki/config.yaml` through the Obsidian MCP. Both must answer. When either fails, name the missing piece and the one step that fixes it, from the gate's list, and stop. A runner absent from a Chat conversation is never fixed by enabling a connector, since the plugin cannot supply it there: the fix is to register it in Desktop's `claude_desktop_config.json`, quit Desktop and open a new conversation.
+**1. Confirm the tier** as `rules/surfaces.md §The gate` sets out. When no local tier is reachable and the augment connector's tools are in the session (Chat on the web or the phone, or a Code or Cowork session opened away from the vault), its `activate` tool does steps 1 to 3 at once: call it, and follow `rules/surfaces.md §The connector` from then on. Otherwise: `augment-runner` `status`, then `augment_wiki/config.yaml` through the Obsidian MCP. Both must answer. When either fails, name the missing piece and the one step that fixes it, from the gate's list, and stop. A runner absent from a Chat conversation is never fixed by enabling a connector, since the plugin cannot supply it there: the fix is to register it in Desktop's `claude_desktop_config.json`, quit Desktop and open a new conversation.
 
 **2. Check freshness**: `run_script check_freshness`, and `obsidian-git:pull` if it reports behind.
 

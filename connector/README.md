@@ -2,7 +2,7 @@
 
 A remote MCP server that reaches an augment vault through GitHub, for the surfaces that can run neither a shell nor a local MCP server: Claude on the web and the mobile apps. Desktop can use it too, when the Obsidian tier is not running. It runs as a Cloudflare Worker, a small program hosted in your own Cloudflare account, on the free plan.
 
-**It has the same file primitives and the same rules as Tier 2 (the plugin's `rules/surfaces.md`, Connector column). What it lacks is the script runner, so compiling stays where the scripts run.**
+**It has the same file primitives and the same rules as Tier 2 (the plugin's `rules/surfaces.md`, section The connector). What it lacks is the script runner, so compiling stays where the scripts run.**
 
 | Tool | Does | Tier 1 and 2 equivalent |
 |---|---|---|
@@ -16,7 +16,7 @@ A remote MCP server that reaches an augment vault through GitHub, for the surfac
 | `vault_list` | A folder's notes and subfolders, as far as the reading rules open it; closed folders named with the reason | Obsidian's document map, `ls` |
 | `vault_write` | A whole note: a new source at an address the person named or in the inbox, a wiki note, a skill file. Replaces an inbox draft only while it is Claude's untouched capture (still `#to-process`, `assisted_by:` set, last changed by the connector); never any other existing source | Tier 2 `vault_write` |
 | `vault_edit` | One exact passage of a skill's file replaced, with its CHANGELOG line, in one commit | `write` skill-rule edit |
-| `source_set` | A source's `augment:` (one of the four allowed forms), `created:`, `updated:` or `assisted_by:`, each value validated, refused if the content hash would move | `source_write.py set` |
+| `source_set` | A source's `augment:` (one of the five allowed forms), `created:`, `updated:` or `assisted_by:`, each value validated, refused if the content hash would move | `source_write.py set` |
 | `source_callout` | A `[!ai]` or `[!note]` comment on a source, existing bytes untouched, `updated:` stamped, ledger entry parked | `source_write.py callout` |
 | `usage_cite` | Records the wiki notes an answer cited or the cards applied, and commits them with the opens `vault_read` and `memory_get` buffered, as one file in `augment_wiki/usage.pending/` | `usage_log.py --kind cite` |
 | `record_write` | A session record in `augment_sessions/`: the first call mints its id, later calls with that id replace the state; with id and status alone it parks or closes it | `record_write.py write` / `status` |

@@ -11,7 +11,7 @@ It reads the cards themselves rather than index.md, so a card written since the
 last cycle is already there. Every active card is offered, in three bands: cards
 scoped to the project the session is opened on, then global ones, then cards
 scoped to anything else (a client, a skill, a workflow), until
-`memory.inject_chars` (6000 by default) is spent; the rest are counted, and RECALL
+`memory.inject_chars` (6000 by default) or 600 words of card lines is spent; the rest are counted, and RECALL
 finds them. Scope orders the list and never hides a card: a session opened on the
 vault is rarely "in" the project a card names, so a filter would keep exactly the
 task-specific cards out of every session.
@@ -24,6 +24,9 @@ the cards, one line each, so unfinished work is in view when a session starts.
 import argparse, os
 
 import _memory as M
+
+
+MAX_WORDS = 600  # the printed card lines, not the header; the rest is one memory_search.py away
 
 
 def main():
@@ -53,16 +56,19 @@ def main():
             f"{len(general)} global, {len(other)} scoped elsewhere, which apply when the task matches their scope). One line each; the card at {where}<type>/<slug>.md holds the detail, and the "
             f"recall skill searches all of them. Memory says how to work, never what is true about the domain; "
             f"the remember skill records what this session learns.")
-    budget, used, out, left = int(cfg["inject_chars"]), 0, [head], 0
+    budget, used, words, out, left = int(cfg["inject_chars"]), 0, 0, [head], 0
     for slug, fm, _ in M.sort_cards(mine) + M.sort_cards(general) + M.sort_cards(other):
         line = M.index_line(slug, fm)
-        if used + len(line) > budget:
-            left += 1
+        w = len(line.split())
+        if left or used + len(line) > budget or words + w > MAX_WORDS:
+            left += 1  # once one card does not fit, the lower-ranked ones stay out too
             continue
         out.append(line)
         used += len(line) + 1
+        words += w
     if left:
-        out.append(f"({left} more past the {budget}-character budget; recall finds them.)")
+        out.append(f"({left} more cards not shown; find them with: python3 \"${{CLAUDE_PLUGIN_ROOT}}/scripts/memory_search.py\" "
+                   f"\"{root}\" <words> [--all])")
     print("\n".join(out))
     if recs:
         print(recs)

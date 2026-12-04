@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compact augment_wiki/index.jsonl from augment_wiki/history.jsonl (DREAM phase 7).
+"""Compact augment_wiki/index.jsonl from augment_wiki/history.jsonl (DREAM phase 4c).
 
 history.jsonl is the append-only ledger: every STORE, PROCESS, MINT, FLAG and
 status change appends a line, so an id appears as many times as it has changed.

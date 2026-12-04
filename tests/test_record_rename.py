@@ -804,7 +804,7 @@ def shell(v, cmd):
 
 
 def close_local(v):
-    r = subprocess.run([sys.executable, str(SCRIPTS / "verify_close.py"), str(v), "--summary", "undo",
+    r = subprocess.run([sys.executable, str(SCRIPTS / "sweep_close.py"), str(v), "--summary", "undo",
                         "--no-push"], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     return r.stdout

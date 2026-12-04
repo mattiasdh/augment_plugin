@@ -10,7 +10,7 @@ The bookkeeping is split in two, and the split is what makes it safe to rely on.
 
 Because every write reaches history first, **the index is fully derivable**: replaying the history and keeping the last entry per id reconstructs it. A corrupt or missing index is a recoverable inconvenience rather than a loss, and rebuilding it needs no model call.
 
-History also carries **run markers**, one per cycle, with a kind ending `_run`. Each marker's id is `<op>-run-<date>`, lettered `b`, `c` and so on when the same day already carries a run of that operation, so two cycles in one day stay distinct rather than colliding; it carries `ran`, the date or `YYYY-MM-DD HH:MM`, never `date`. A marker is written with `run_marker.py <vault> <op>` (`verify_close.py` writes the sweep's), never as hand-written JSON; a cycle fixes its id at the start with `--next-id`, stamps it on every write, and closes under it with `--id`. They are not index entries: compaction skips them, so the index holds notes and sources and nothing else.
+History also carries **run markers**, one per cycle, with a kind ending `_run`. Each marker's id is `<op>-run-<date>`, lettered `b`, `c` and so on when the same day already carries a run of that operation, so two cycles in one day stay distinct rather than colliding; it carries `ran`, the date or `YYYY-MM-DD HH:MM`, never `date`. A marker is written with `run_marker.py <vault> <op>` (`sweep_close.py` writes the sweep's), never as hand-written JSON; a cycle fixes its id at the start with `--next-id`, stamps it on every write, and closes under it with `--id`. They are not index entries: compaction skips them, so the index holds notes and sources and nothing else.
 
 **Every ledger line is written through a command that checks it against `schema/write-profile.json`**, and a malformed one is refused before anything is written: `note_record.py` for a source or note, `record_rename.py` for a rename or deletion, `apply_keywords.py` and `apply_aliases.py` for tags and aliases, `run_marker.py` for a marker; elsewhere the runner's and the connector's `append_history`, which check the same profile. Compaction merges the connector's parked files once, recording each in `history.jsonl.merged` (and `usage.jsonl.merged`), committed with the ledgers.
 
@@ -67,7 +67,14 @@ scope:
 harvest:                        # narrower than #to-process: dated decisions only
   mode: decision-harvest
   paths: ["notes/10-19 Practice/12 tender"]
+
+night:
+  full_day: sun                 # the weekday the night runs every phase (default sun)
+convergence:
+  slice: 7                      # candidates the night's convergence pass draws (default 7)
 ```
+
+`night.full_day` and `convergence.slice` are optional and read with those defaults when absent: `scripts/night_plan.py` takes the weekday (`mon` to `sun`) on which the nightly cycle runs every phase whatever the vault holds, and `gen_relations.py` takes the size of the slice of the candidate net that the night works.
 
 `contract_version` records which plugin release last compiled this vault. Where it does not match the installed plugin, the cycle reports a migration notice rather than compiling on, since a vault compiled under one set of rules and maintained under another drifts in ways no check downstream can see.
 

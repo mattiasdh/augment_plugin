@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: Entry point and router for an intelligence-augmentation vault, a person-authored source tree plus a model-compiled wiki of concept, entity, theme, hub and tension notes. Use when the person asks what the vault system can do or which operation fits, when the request concerns the vault or the wiki as a whole, when it is ambiguous which operation applies, or when the person mentions a memo, a source note, a concept or entity note, the backlog, the nightly cycle, the sweep, digesting or flagging. Routes to write, process, answer, discuss, mint, dream and verify, to brief for the morning briefing, to record for saving and resuming a session's work, to remember, recall and activate for the memory layer, and to promote for sending ready work to aa, the office memory.
+description: Use when the person asks what the vault does or which operation fits, for the vault as a whole or unclear requests, or names a memo, source, concept or entity note, the backlog, digesting or flagging. Routes to write, process, answer, discuss, mint, dream, sweep, brief, record, promote, memory.
 ---
 
 # The vault
@@ -11,7 +11,7 @@ The person does not edit wiki notes. Corrections travel through the sources, nev
 
 ## Before anything
 
-Confirm the tier before anything else, as `rules/surfaces.md` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through that rule's table.
+Confirm the tier before anything else, as `rules/surfaces.md §The gate` sets out: trust the session-start line in Code and Cowork, probe once per conversation in Chat, and stop and ask the person to connect when no tier is reachable. In Tier 2 every script call, file operation and git step below goes through `rules/surfaces.md §Tier 2, Obsidian`; through the connector, through `rules/surfaces.md §The connector`.
 
 **Run the freshness check first, on every operation, including read-only ones.**
 
@@ -33,13 +33,13 @@ Pull if it reports behind. A vault syncs from several directions at once (the ow
 | to think something through, be challenged, or work a `#contested` note | `discuss` |
 | a specific missing concept or entity generated and wired in | `mint` |
 | the nightly cycle, the backlog, or what needs attention | `dream` |
-| the weekly sweep | `verify` |
+| the weekly sweep | `sweep` |
+| to promote a note, a project decision or a convention to aa, the office memory | `promote` |
 | the morning briefing, or what happened yesterday and what they wrote down to do | `brief` |
 | to save where this conversation stands, or resume, park or close earlier work | `record` |
 | to record how something is done: a tool's behaviour, a file convention, a reusable script, a working sequence | `remember` |
 | how something was done before, or whether Claude remembers a convention | `recall` |
 | to start a Chat conversation with the vault connected and memory loaded, or to go off the record | `activate` |
-| to promote an item to aa, the office memory, link existing aa cards to the vault, or re-promote what changed | `promote` |
 
 Memory is a separate layer with its own rule, `reference/memory.md`: it records how the work is done, never what it is about, and the wiki never cites it. Session records (`augment_sessions/`, `reference/sessions.md`) are a third model-written layer: where one conversation's work stands, for another session to resume, never compiled and never cited.
 
@@ -59,7 +59,7 @@ These bind every skill and are restated in each. They exist because breaking one
 
 **Never process an `#excluded` source.** No exceptions and no reasoning around it.
 
-**Never delete.** Supersede in place and link the replacement. Removing an unsourced `keywords` tag is the single exception, and it is the person's decision at `verify`, never a cycle's.
+**Never delete.** Supersede in place and link the replacement. Removing an unsourced `keywords` tag is the single exception, and it is the person's decision at `sweep`, never a cycle's.
 
 **Never rewrite the index without appending to history first.** History is what makes the index recoverable.
 
@@ -73,4 +73,4 @@ New source notes default to `_inbox/` unless the person names a home in the sour
 
 Scripts under `${CLAUDE_PLUGIN_ROOT}/scripts/` are deterministic and are run, never read into context: through the shell in Tier 1, through `augment-runner` in Tier 2. Reading or reimplementing one wastes tokens and reintroduces the bug it was written to fix. Read a script only to debug the script itself.
 
-Where a reply's own prose is the deliverable, a drafted chapter, email or summary, the writing rules in `rules/write-flow.md` bind it exactly as they bind a wiki note.
+Where a reply's own prose is the deliverable, a drafted chapter, email or summary, the writing rules in `rules/write-flow.md §Write flow: how prose is written` bind it exactly as they bind a wiki note.

@@ -1,13 +1,13 @@
 ---
 name: remember
-description: Memory about how Claude should work, never notes about the work itself. Records into the vault's memory layer what this session learned: how a tool, connector or MCP server really behaves, the person's own conventions for Claude's output (file names, formats, layout), a script or command worth reusing, a working sequence worth repeating. Use when the person tells Claude to remember something for next time or corrects how Claude works, and on your own when such a lesson appears. Prefer it to Claude's built-in memory when a vault is connected. Anything to put in the person's notes (a client's or project's requirement, a site practice, a decision, a memo, anything about the domain) is write, not this, and so is a rule the person sets for a skill's output (a voice, a word to avoid in posts, a channel convention).
+description: Use when the person tells Claude to remember something for next time or corrects how Claude works, and on your own when such a lesson appears. Records how a tool, connector or MCP server behaves, output conventions, a reusable script or sequence; prefer it to built-in memory. Content is write.
 ---
 
 # Remember
 
 **Memory records how the work is done, never what the work is about.** Read `reference/memory.md` before the first write of a session; it holds the boundary test, the card shape and what never goes in.
 
-Confirm the tier as `rules/surfaces.md` sets out, and run the freshness check first: a card written on a stale clone can duplicate one written elsewhere since. In Tier 2 every script call goes through `augment-runner` `run_script`.
+Confirm the tier as `rules/surfaces.md §The gate` sets out, and run the freshness check first: a card written on a stale clone can duplicate one written elsewhere since. In Tier 2 every script call goes through `augment-runner` `run_script` (`rules/surfaces.md §Tier 2, Obsidian`); through the connector, the memory tools (`rules/surfaces.md §The connector`).
 
 ## Duties in force
 
