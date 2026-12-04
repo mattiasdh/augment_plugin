@@ -21,3 +21,5 @@ The prompts are generic on purpose: this repository is public, so no client or p
 2026-10-02: 44 cases, adding three "keep this" requests (content to `write`, method to `remember`, a rule for a skill's output to `write`). Default model 44/44, after `write`'s description took the skill-rule case, which the first run sent to `remember` (43/44).
 
 2026-12-04: 49 cases, after the cost-and-speed release shortened every skill description. Default model 49/49.
+
+2026-12-04 Rev. B: 53 cases, adding `promote` in Dutch, French and English, and a capture that names the office memory and must reach `write`, not `promote`. Not yet run on the paid suite.
