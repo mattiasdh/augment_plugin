@@ -14,23 +14,33 @@ entity's `## Decisions` lines (one row per line, keyed `<date>|<source>|<hash8>`
 **Status** per row, checked in this order:
 
   item-missing      the item is not on disk and no move could be followed; `candidates` lists
-                    what was found when more than one place fits (never guessed)
-  decision-changed  no decision line matches the record's key (or its date, source and recorded
-                    text hash); `candidates` are the unmatched lines of the same date, for mdh to
-                    confirm; they are not also offered as new
+                    what was found when more than one place fits (never guessed). An item path
+                    holding whitespace is reported here too, with a `reason`: aa's `origin` line
+                    reads a path as `\\S+`, so it cannot be promoted under that name
+  decision-changed  no decision line matches the record (see "Decision matching"); `candidates`
+                    are the unmatched lines of the same date, for mdh to confirm; they are not
+                    also offered as new
   mr-open           the pair is `proposed`: its MR is still open; do not stack a new one
   new               no record, or a record whose aa file was never pushed to `main`
   aa-missing        the aa file promotion pushed is gone from `origin/main` (deleted or moved)
   aa-superseded     the aa card's `state` on `origin/main` is superseded or contested
-  aa-changed        the aa file's blob on `origin/main` differs from the record's `aa_blob`
-                    (someone else's edit; `aa_diff` shows it); skipped for a `closed` pair,
-                    whose pushed blob never reached `main`
-  unchanged         the item hash equals the record's (a `held` pair held at this version too)
+  aa-changed        the aa file's blob on `origin/main` is none of: the record's `aa_blob`, its
+                    `pending_blob` (promotion's own push in an open MR, `refresh-blob`), and, while
+                    that MR is open, the file on the MR's branch (`refs/merge-requests/<iid>/head`,
+                    fetched with `--fetch`). Someone else's edit; `aa_diff` shows it. Skipped for a
+                    `closed` pair never merged, whose pushed blob never reached `main` (a closed
+                    pair once merged carries its merged `aa_blob` again and is checked)
+  unchanged         the item hash equals the record's `item_hash`, or its `held_hash` (a `held`
+                    pair held at this version)
   update            the item hash differs (a `linked` pair, which has no hash, is an update)
 
-A decision record's `item_hash` is the 8-hex hash of the line's normalised text (the last part
-of a decision key); its id keeps the key of the first promotion, so after a confirmed change the
-line is matched by date, source and that hash.
+**Decision matching.** A decision record's `item_hash` is the 8-hex hash of the line's
+normalised text (the last part of a decision key); its id keeps the key of the first
+promotion. A line matches when, in order: its key is the record's key; or its date is the
+key's, its source is the key's source or a name the ledger's `renamed_to` lines gave that
+source since, and its text hash is the key's or the record's `item_hash`; or, ignoring the
+source, exactly one line of that date has that text hash (a renamed source the ledger does
+not know).
 
 **Moves:** an item not on disk is followed through, in order: the pair's own `moved` line in
 the ledger; the ledger's `renamed_to` lines; for a memory card, the same slug in another type
@@ -52,10 +62,10 @@ they apply key, decision, candidates, move, aa_state. Text output prints one lin
 row. Exit 0, 2 on a usage error, a clone without `origin/main`, or a failed `--fetch`.
 
 Importable: `plan(vault, items, aa_clone=None, fetch=False) -> [row]`, `hash_kind(path)`,
-`PlanError`.
+`match_decision(lines, rec, renames)`, `source_renames(history)`, `PlanError`.
 """
 import _cli
-import argparse, glob, json, os, subprocess, sys, unicodedata
+import argparse, glob, json, os, re, subprocess, sys, unicodedata
 _cli.help_guard()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ledger
@@ -64,6 +74,7 @@ import promote_hash
 DECISIONS = "#decisions"
 REF = "origin/main"
 AA_STOP_STATES = ("superseded", "contested")
+_SPACE = re.compile(r"\s")
 
 
 class PlanError(Exception):
@@ -77,6 +88,41 @@ def _git(repo, *args):
     except OSError:
         return None
     return p.stdout if p.returncode == 0 else None
+
+
+def source_renames(history):
+    """{source basename: {later basenames}} from the ledger's `renamed_to` lines, chained."""
+    step = {}
+    for e in history:
+        if e.get("renamed_to") and isinstance(e.get("id"), str):
+            step.setdefault(promote_hash._basename(e["id"]), set()).add(
+                promote_hash._basename(e["renamed_to"]))
+    out = {}
+    for start in step:
+        seen, todo = set(), [start]
+        while todo:
+            for n in step.get(todo.pop(), ()):
+                if n not in seen and n != start:
+                    seen.add(n)
+                    todo.append(n)
+        out[start] = seen
+    return out
+
+
+def match_decision(lines, rec, renames=None):
+    """The decision line of `lines` the record `rec` (with a `key`) stands for, or None."""
+    key = rec["key"]
+    date, source, kh = key.split("|", 2)
+    hashes = {kh, rec.get("item_hash")} - {None, ""}
+    for l in lines:
+        if l["key"] == key:
+            return l
+    sources = {source} | set((renames or {}).get(source, ()))
+    for l in lines:
+        if l["date"] == date and l["source"] in sources and _text_hash(l["key"]) in hashes:
+            return l
+    loose = [l for l in lines if l["date"] == date and _text_hash(l["key"]) in hashes]
+    return loose[0] if len(loose) == 1 else None
 
 
 def _norm(path):
@@ -162,6 +208,20 @@ def _aa_diff(clone, old_blob, aa_path):
     return _git(clone, "diff", old_blob, f"{REF}:{aa_path}")
 
 
+def mr_ref(iid):
+    return f"refs/remotes/origin/merge-requests/{iid}"
+
+
+def fetch_mr(clone, iid):
+    """Best effort: the MR's head as `mr_ref(iid)`; False when GitLab or the remote has none."""
+    return _git(clone, "fetch", "-q", "origin", f"+refs/merge-requests/{iid}/head:{mr_ref(iid)}") is not None
+
+
+def _mr_blob(clone, iid, aa_path):
+    b = _git(clone, "rev-parse", "--verify", "-q", f"{mr_ref(iid)}:{aa_path}")
+    return b.strip() if b else None
+
+
 def _augment_diff(vault, rec, paths, is_git):
     commit = rec.get("vault_commit") if rec else None
     if not (is_git and commit):
@@ -169,24 +229,31 @@ def _augment_diff(vault, rec, paths, is_git):
     return _git(vault, "diff", "-M", commit, "--", *paths)
 
 
-def _pair_status(rec, hash_now, clone):
+def _pair_status(rec, hash_now, clone, ctx=None):
     """(status, aa_state, aa_diff) for a recorded live pair."""
+    ctx = ctx or {}
     st = rec.get("state")
     if st == "proposed":
         return "mr-open", None, None
     if clone:
         blob, text = _aa_file(clone, rec["aa_path"])
+        never_reached_main = st == "closed" and rec["id"] not in ctx.get("once_merged", ())
         if blob is None:
-            if rec.get("aa_blob") and st != "closed":
+            if rec.get("aa_blob") and not never_reached_main:
                 return "aa-missing", None, None
             return "new", None, None
         aa_state = _aa_state(text)
         old = rec.get("aa_blob")
         if aa_state in AA_STOP_STATES:
             return "aa-superseded", aa_state, (_aa_diff(clone, old, rec["aa_path"]) if old else None)
-        if old and blob != old and blob != rec.get("pending_blob") and st != "closed":
-            return "aa-changed", aa_state, _aa_diff(clone, old, rec["aa_path"])
-    if rec.get("item_hash") and rec["item_hash"] == hash_now:
+        if old and blob != old and not never_reached_main:
+            ours = {rec.get("pending_blob")}
+            iid = rec.get("pending_mr_iid")
+            if iid is not None and iid in ctx.get("open_iids", ()):
+                ours.add(_mr_blob(clone, iid, rec["aa_path"]))
+            if blob not in ours:
+                return "aa-changed", aa_state, _aa_diff(clone, old, rec["aa_path"])
+    if hash_now and hash_now in {rec.get("item_hash"), rec.get("held_hash")}:
         return "unchanged", None, None
     return "update", None, None
 
@@ -208,7 +275,7 @@ def _locate(vault, item, recs, state, history):
     return new, new, cands
 
 
-def _plan_file(vault, item, live, state, history, clone, is_git):
+def _plan_file(vault, item, live, state, history, clone, is_git, ctx=None):
     recs = [e for e in live if e.get("item") == item and not e.get("key")]
     now, moved_to, cands = _locate(vault, item, recs, state, history)
     if now is None:
@@ -225,7 +292,7 @@ def _plan_file(vault, item, live, state, history, clone, is_git):
     paths = [item, now] if now != item else [item]
     rows = []
     for r in recs:
-        status, aa_state, aa_diff = _pair_status(r, hash_now, clone)
+        status, aa_state, aa_diff = _pair_status(r, hash_now, clone, ctx)
         move = {"item": item, "to": moved_to, "aa_path": r["aa_path"]} if moved_to else None
         rows.append(_row(item, status, r["aa_path"], r, hash_now, _augment_diff(vault, r, paths, is_git),
                          aa_diff, item_now=now, move=move, aa_state=aa_state))
@@ -236,7 +303,7 @@ def _text_hash(key):
     return key.split("|")[2]
 
 
-def _plan_decisions(vault, entity, live, state, history, clone, is_git):
+def _plan_decisions(vault, entity, live, state, history, clone, is_git, ctx=None):
     recs = [e for e in live if e.get("item") == entity and e.get("key")]
     now, moved_to, cands = _locate(vault, entity, recs, state, history)
     if now is None:
@@ -247,17 +314,15 @@ def _plan_decisions(vault, entity, live, state, history, clone, is_git):
     item_now = now
     paths = [entity, now] if now != entity else [entity]
     matched, rows, changed = set(), [], []
+    renames = source_renames(history)
     for r in recs:
-        date, source, _ = r["key"].split("|", 2)
-        line = next((l for l in lines if l["key"] == r["key"]), None) or next(
-            (l for l in lines if l["date"] == date and l["source"] == source
-             and _text_hash(l["key"]) == r.get("item_hash")), None)
+        line = match_decision([l for l in lines if l["key"] not in matched], r, renames)
         if line is None:
             changed.append(r)
             continue
         matched.add(line["key"])
         hash_now = _text_hash(line["key"])
-        status, aa_state, aa_diff = _pair_status(r, hash_now, clone)
+        status, aa_state, aa_diff = _pair_status(r, hash_now, clone, ctx)
         move = {"item": entity, "to": moved_to, "aa_path": r["aa_path"], "key": r["key"]} if moved_to else None
         rows.append(_row(entity, status, r["aa_path"], r, hash_now, _augment_diff(vault, r, paths, is_git),
                          aa_diff, item_now=item_now, key=r["key"], decision=line, move=move,
@@ -292,13 +357,23 @@ def plan(vault, items, aa_clone=None, fetch=False):
     live = [e for e in state.values() if e.get("state") != "moved"]
     history = _history(vault)
     is_git = _is_git(vault)
+    ctx = {"once_merged": {e.get("id") for e in history
+                           if e.get("kind") == "promotion" and e.get("state") == "merged"},
+           "open_iids": {e.get("mr_iid") for e in live
+                         if e.get("state") == "proposed" and e.get("mr_iid") is not None}}
+    if clone and fetch:
+        for iid in sorted({e.get("pending_mr_iid") for e in live} & ctx["open_iids"]):
+            fetch_mr(clone, iid)
     rows = []
     for raw in items:
         item = _norm(raw)
-        if item.endswith(DECISIONS):
-            rows += _plan_decisions(vault, item[:-len(DECISIONS)], live, state, history, clone, is_git)
+        if _SPACE.search(item):
+            rows.append(_row(item, "item-missing", reason="the path holds whitespace; aa's origin line "
+                             "reads a path as \\S+, so rename the item first"))
+        elif item.endswith(DECISIONS):
+            rows += _plan_decisions(vault, item[:-len(DECISIONS)], live, state, history, clone, is_git, ctx)
         else:
-            rows += _plan_file(vault, item, live, state, history, clone, is_git)
+            rows += _plan_file(vault, item, live, state, history, clone, is_git, ctx)
     return rows
 
 
@@ -310,6 +385,8 @@ def _text(row):
         out += f"\n\tmove: promote_record.py <vault> move --item {m['item']} --aa-path {m['aa_path']} --to {m['to']}"
         if m.get("key"):
             out += f" --key '{m['key']}'"
+    if row.get("reason"):
+        out += f"\n\treason: {row['reason']}"
     if row.get("candidates"):
         for c in row["candidates"]:
             out += f"\n\tcandidate: {c['text'] + ' (' + c['date'] + ')' if isinstance(c, dict) else c}"

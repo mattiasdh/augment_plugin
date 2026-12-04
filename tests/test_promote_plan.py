@@ -312,3 +312,99 @@ def test_cli_text_and_help(env):
     bad = subprocess.run([sys.executable, str(SCRIPT), str(v), NOTE_ID, "--aa", str(v / "nope")],
                          capture_output=True, text=True)
     assert bad.returncode == 2
+
+
+# ---- review fixes ----
+
+def test_closed_update_of_a_merged_pair_still_sees_aa_changes(env):
+    v, aa = env
+    merged(v, MEM, CARD_PATH, h(v, MEM), aa.blob(CARD_PATH), commit_id=head(v))
+    pr.record(str(v), "propose", MEM, CARD_PATH, item_hash="0" * 8, aa_blob="c" * 40, mr_iid=3, date="2026-12-03")
+    pr.record(str(v), "closed", MEM, CARD_PATH, date="2026-12-04")
+    assert one(pp.plan(str(v), [MEM], str(aa.clone)))["status"] == "unchanged"
+    aa.colleague_edit(CARD_PATH, card(body="Columns run code, unit, description, quantity."))
+    r = one(pp.plan(str(v), [MEM], str(aa.clone), fetch=True))
+    assert r["status"] == "aa-changed" and "+Columns run code, unit" in r["aa_diff"]
+
+
+def test_closed_never_merged_ignores_main(env):
+    v, aa = env
+    pr.record(str(v), "propose", MEM, CARD_PATH, item_hash=h(v, MEM), aa_blob="c" * 40, mr_iid=3, date="2026-12-03")
+    pr.record(str(v), "closed", MEM, CARD_PATH, date="2026-12-04")
+    assert one(pp.plan(str(v), [MEM], str(aa.clone)))["status"] == "unchanged"
+
+
+def test_pending_blob_and_open_mr_branch_are_not_a_colleague(env):
+    v, aa = env
+    merged(v, ENTITY, PROJECT_PATH, h(v, ENTITY), aa.blob(PROJECT_PATH))
+    timber = ph.decision_lines(str(v / ENTITY))[0]
+    dec = "aa_memory/10_projects/P-2026-01_Sample-Pavilion/decisions/2026-11-02_timber-frame.md"
+    br = "promote/20261204-timber"
+    blob = aa.open_mr_branch(br, PROJECT_PATH, project(["2026-11-02 Timber frame chosen over steel"]))
+    git(aa.clone, "push", "-q", "origin", f"origin/{br}:refs/merge-requests/5/head")
+    pr.record(str(v), "propose", ENTITY, dec, key=timber["key"], item_hash=timber["key"].split("|")[2],
+              aa_blob="c" * 40, mr_iid=5, mr="https://example.invalid/mr/5", date="2026-12-04")
+    pr.refresh_blob(str(v), PROJECT_PATH, blob, mr_iid=5, date="2026-12-04")
+    assert one(pp.plan(str(v), [ENTITY], str(aa.clone)))["status"] == "unchanged"
+    # a reviewer adds a commit to the MR branch, and it merges before the night records it
+    reviewed = project(["2026-11-02 Timber frame chosen over steel (reviewed)"])
+    aa.colleague_edit(PROJECT_PATH, reviewed)
+    aa_other = aa.clone.parent / "aa-colleague"
+    git(aa_other, "push", "-q", "-f", "origin", "HEAD:refs/merge-requests/5/head")
+    r = one(pp.plan(str(v), [ENTITY], str(aa.clone), fetch=True))
+    assert r["status"] == "unchanged", r
+    # once the MR is no longer open, a main blob that is neither aa_blob nor pending is someone's edit
+    pr.record(str(v), "closed", ENTITY, dec, key=timber["key"], date="2026-12-05")
+    assert one(pp.plan(str(v), [ENTITY], str(aa.clone)))["status"] == "aa-changed"
+
+
+def test_whitespace_item_is_reported(env):
+    v, aa = env
+    (v / "augment_wiki/concept/a b.md").write_text("# A b\n\nText.\n", encoding="utf-8")
+    r = one(pp.plan(str(v), ["augment_wiki/concept/a b.md"], str(aa.clone)))
+    assert r["status"] == "item-missing" and "whitespace" in r["reason"]
+
+
+def test_held_pair_unchanged_at_held_version_update_after(env):
+    v, aa = env
+    merged(v, MEM, CARD_PATH, h(v, MEM), aa.blob(CARD_PATH))
+    (v / MEM).write_text(MEM_TEXT.replace("quantity.", "quantity, rate."), encoding="utf-8")
+    pr.record(str(v), "hold", MEM, CARD_PATH, item_hash=h(v, MEM), date="2026-12-03")
+    assert one(pp.plan(str(v), [MEM], str(aa.clone)))["status"] == "unchanged"
+    (v / MEM).write_text(MEM_TEXT.replace("quantity.", "quantity, rate, total."), encoding="utf-8")
+    assert one(pp.plan(str(v), [MEM], str(aa.clone)))["status"] == "update"
+
+
+def _dec_merged(v, aa):
+    timber = ph.decision_lines(str(v / ENTITY))[0]
+    dec_path = "aa_memory/10_projects/P-2026-01_Sample-Pavilion/decisions/2026-11-02_timber-frame.md"
+    aa.write(dec_path, card(title="Timber frame"))
+    aa.commit_push("decision")
+    merged(v, ENTITY, dec_path, timber["key"].split("|")[2], aa.blob(dec_path), key=timber["key"])
+    return timber
+
+
+def test_renamed_source_is_not_a_changed_decision(env):
+    v, aa = env
+    timber = _dec_merged(v, aa)
+    (v / ENTITY).write_text(ENTITY_TEXT.replace("over steel [[site-meeting-02]]", "over steel [[site-meeting-02-minutes]]"),
+                            encoding="utf-8")
+    rows = pp.plan(str(v), [ENTITY + "#decisions"], str(aa.clone))
+    r = [x for x in rows if x.get("key") == timber["key"]][0]
+    assert r["status"] == "unchanged" and r["decision"]["source"] == "site-meeting-02-minutes"
+    assert [x["status"] for x in rows].count("decision-changed") == 0
+
+
+def test_renamed_source_followed_through_the_ledger(env):
+    v, aa = env
+    timber = _dec_merged(v, aa)
+    # the same text twice on that date, under two sources: only the ledger's rename tells which
+    text = ENTITY_TEXT.replace("over steel [[site-meeting-02]]", "over steel [[site-meeting-02b]]").replace(
+        "## Decisions\n", "## Decisions\n- 2026-11-02, structure: Timber frame chosen over steel [[other-note]]\n")
+    (v / ENTITY).write_text(text, encoding="utf-8")
+    hist = v / "augment_wiki" / "history.jsonl"
+    hist.write_text(hist.read_text() + json.dumps({"id": "notes/10-19 Practice/site-meeting-02.md", "kind": "note",
+                    "renamed_to": "notes/10-19 Practice/site-meeting-02b.md"}) + "\n")
+    rows = pp.plan(str(v), [ENTITY + "#decisions"], str(aa.clone))
+    r = [x for x in rows if x.get("key") == timber["key"]][0]
+    assert r["status"] == "unchanged" and r["decision"]["source"] == "site-meeting-02b"

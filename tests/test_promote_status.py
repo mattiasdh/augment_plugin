@@ -235,3 +235,142 @@ def test_cli_json_and_text(env):
                        capture_output=True, text=True)
     assert p.returncode == 0 and p.stdout.startswith("merged") and MEM in p.stdout
     assert subprocess.run([sys.executable, str(SCRIPT), "-h"], capture_output=True, text=True).returncode == 0
+
+
+# ---- review fixes ----
+
+def changed(v):
+    (v / MEM).write_text(MEM_TEXT.replace("quantity.", "quantity, rate."), encoding="utf-8")
+
+
+def test_held_pair_drifts_again_on_a_later_change(env):
+    v, aa = env
+    propose(v)
+    pr.record(str(v), "merged", MEM, CARD_PATH, date="2026-12-02")
+    changed(v)
+    pr.record(str(v), "hold", MEM, CARD_PATH, item_hash=h(v, MEM), date="2026-12-03")
+    assert ps.status(str(v), None, api=never)["drift"] == []
+    (v / MEM).write_text(MEM_TEXT.replace("quantity.", "quantity, rate, total."), encoding="utf-8")
+    d = ps.status(str(v), None, api=never)["drift"]
+    assert [x["item"] for x in d] == [MEM] and d[0]["state"] == "held"
+
+
+def test_merged_on_main_sets_aa_blob_for_every_pair_and_clears_pending(env):
+    v, aa = env
+    pr.record(str(v), "propose", ENTITY, PROJECT_PATH, item_hash=h(v, ENTITY), aa_blob=aa.blob(PROJECT_PATH),
+              mr_iid=1, mr=MR, date="2026-12-01")
+    pr.record(str(v), "merged", ENTITY, PROJECT_PATH, date="2026-12-01")
+    line = ph.decision_lines(str(v / ENTITY))[0]
+    th = line["key"].split("|")[2]
+    propose(v, item=ENTITY, aa_path=CARD_PATH, item_hash=th, key=line["key"], iid=7)
+    pr.refresh_blob(str(v), PROJECT_PATH, "e" * 40, mr_iid=7, date="2026-12-01")
+    aa.colleague_edit(CARD_PATH, card(origin=f"augment {ENTITY} @ {th}"))
+    aa.colleague_edit(PROJECT_PATH, "---\ntitle: P\n---\n# P\n\n- 2026-11-02 Timber\n")
+    ps.status(str(v), str(aa.clone), api=never, fetch=True)
+    st = ledger.promotion_state(str(v))
+    dec = st[pr.pair_id(CARD_PATH, ENTITY, line["key"])]
+    ident = st[pr.pair_id(PROJECT_PATH, ENTITY)]
+    assert dec["state"] == "merged" and dec["aa_blob"] == aa.blob(CARD_PATH)
+    assert ident["aa_blob"] == aa.blob(PROJECT_PATH) and "pending_blob" not in ident
+    assert pp.plan(str(v), [ENTITY], str(aa.clone))[0]["status"] == "unchanged"
+
+
+def test_api_merged_state_is_merged_with_main_blob(env):
+    v, aa = env
+    propose(v, item_hash="0" * 8)     # mdh adapted the card: main carries no matching origin
+    aa.colleague_edit(CARD_PATH, card(body="Adapted in review."))
+    r = ps.status(str(v), str(aa.clone), api=lambda i: {"state": "merged"}, fetch=True)
+    assert [m["item"] for m in r["merged"]] == [MEM]
+    e = ledger.promotion_state(str(v))[pr.pair_id(CARD_PATH, MEM)]
+    assert e["state"] == "merged" and e["aa_blob"] == aa.blob(CARD_PATH)
+
+
+def test_closed_clears_pending_of_that_mr(env):
+    v, aa = env
+    pr.record(str(v), "link", ENTITY, PROJECT_PATH, aa_blob=aa.blob(PROJECT_PATH), date="2026-12-01")
+    propose(v, iid=7)
+    pr.refresh_blob(str(v), PROJECT_PATH, "e" * 40, mr_iid=7, date="2026-12-01")
+    ps.status(str(v), str(aa.clone), api=closed_api)
+    ident = ledger.promotion_state(str(v))[pr.pair_id(PROJECT_PATH, ENTITY)]
+    assert "pending_blob" not in ident and ident["aa_blob"] == aa.blob(PROJECT_PATH)
+
+
+def test_needs_attention_lists_missing_moved_and_changed_decisions(env, capsys):
+    v, aa = env
+    gone = "augment_wiki/concept/gone.md"
+    pr.record(str(v), "propose", gone, CARD_PATH, item_hash="0" * 8, date="2026-12-01")
+    pr.record(str(v), "merged", gone, CARD_PATH, date="2026-12-01")
+    propose(v)
+    pr.record(str(v), "merged", MEM, CARD_PATH, date="2026-12-02")
+    new = "augment_memory/card/procedure/sample-layout.md"
+    (v / new).parent.mkdir(parents=True)
+    (v / MEM).rename(v / new)
+    line = ph.decision_lines(str(v / ENTITY))[0]
+    th = line["key"].split("|")[2]
+    dec = "aa_memory/10_projects/P-2026-01_Sample-Pavilion/decisions/2026-11-02_timber.md"
+    propose(v, item=ENTITY, aa_path=dec, item_hash=th, key=line["key"])
+    pr.record(str(v), "merged", ENTITY, dec, key=line["key"], date="2026-12-02")
+    (v / ENTITY).write_text(ENTITY_TEXT.replace("Timber frame chosen over steel", "Timber frame kept"), encoding="utf-8")
+    r = ps.status(str(v), None, api=never)
+    att = {(a["item"], a["status"]) for a in r["needs_attention"]}
+    assert att == {(gone, "item-missing"), (MEM, "moved"), (ENTITY, "decision-changed")}
+    assert all(a["reason"] for a in r["needs_attention"])
+    assert [a for a in r["needs_attention"] if a["status"] == "moved"][0]["to"] == new
+    assert r["drift"] == []
+    assert ps.main([str(v), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("attention\t") == 3 and "moved" in out
+
+
+def test_renamed_source_is_not_attention_nor_drift(env):
+    v, aa = env
+    line = ph.decision_lines(str(v / ENTITY))[0]
+    th = line["key"].split("|")[2]
+    dec = "aa_memory/10_projects/P-2026-01_Sample-Pavilion/decisions/2026-11-02_timber.md"
+    propose(v, item=ENTITY, aa_path=dec, item_hash=th, key=line["key"])
+    pr.record(str(v), "merged", ENTITY, dec, key=line["key"], date="2026-12-02")
+    (v / ENTITY).write_text(ENTITY_TEXT.replace("over steel [[site-meeting-02]]", "over steel [[sm-02]]"),
+                            encoding="utf-8")
+    r = ps.status(str(v), None, api=never)
+    assert r["drift"] == [] and r["needs_attention"] == []
+
+
+def test_default_fetcher_uses_glab_when_on_path(tmp_path, monkeypatch):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "args"
+    glab = bin_ / "glab"
+    glab.write_text(f'#!/bin/sh\necho "$@" > "{log}"\necho \'{{"iid": 7, "state": "merged"}}\'\n')
+    glab.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:/usr/bin:/bin")
+    assert ps.gitlab_api(7) == {"iid": 7, "state": "merged"}
+    assert log.read_text().split() == ["api", "projects/architectesassoc%2Faa/merge_requests/7"]
+
+
+def test_default_fetcher_glab_failure_raises(tmp_path, monkeypatch):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    glab = bin_ / "glab"
+    glab.write_text("#!/bin/sh\necho 'HTTP 401' >&2\nexit 1\n")
+    glab.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:/usr/bin:/bin")
+    with pytest.raises(Exception):
+        ps.gitlab_api(7)
+
+
+def test_default_fetcher_without_glab_uses_urllib(monkeypatch):
+    monkeypatch.setattr(ps.shutil, "which", lambda name: None)
+    seen = []
+
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"state": "closed"}'
+    monkeypatch.setattr(ps.urllib.request, "urlopen", lambda req, timeout=20: seen.append(req.full_url) or R())
+    assert ps.gitlab_api(9) == {"state": "closed"}
+    assert seen == ["https://gitlab.com/api/v4/projects/architectesassoc%2Faa/merge_requests/9"]

@@ -98,9 +98,9 @@ def test_a_changed_link_section_is_not_drift(tmp_vault):
     assert rows(gen(tmp_vault))[0].endswith("drift no")
 
 
-def test_a_merged_item_that_is_gone_shows_drift(tmp_vault):
+def test_a_merged_item_that_is_gone_needs_attention(tmp_vault):
     merged(tmp_vault, item=OTHER, item_hash="0a1b2c3d")
-    assert rows(gen(tmp_vault))[0].endswith("drift yes")
+    assert rows(gen(tmp_vault))[0].endswith("needs attention: item-missing")
 
 
 def test_decision_pairs_show_the_entity_and_drift_when_the_line_is_gone(tmp_vault):
@@ -115,7 +115,7 @@ def test_decision_pairs_show_the_entity_and_drift_when_the_line_is_gone(tmp_vaul
 
     entity.write_text(entity.read_text(encoding="utf-8").replace("timber structure", "concrete frame"),
                       encoding="utf-8")
-    assert rows(gen(tmp_vault))[0].rstrip().endswith("drift yes")
+    assert rows(gen(tmp_vault))[0].rstrip().endswith("needs attention: decision-changed")
 
 
 def test_regeneration_is_stable(tmp_vault):
@@ -132,3 +132,21 @@ def test_hub_index_lists_the_promotions_view(tmp_vault):
     assert r.returncode == 0, r.stdout + r.stderr
     hub = (tmp_vault / "augment_wiki/hub/hub.md").read_text(encoding="utf-8")
     assert "- [[promotions]]" in hub
+
+
+def test_a_held_pair_drifts_again_and_no_middle_dot(tmp_vault):
+    h = concept_hash(tmp_vault)
+    merged(tmp_vault, item_hash=h)
+    note = tmp_vault / CONCEPT
+    note.write_text(note.read_text(encoding="utf-8").replace("A body paragraph", "A reworded body paragraph"),
+                    encoding="utf-8")
+    rec(tmp_vault, "hold", item_hash=concept_hash(tmp_vault))
+    [row] = rows(gen(tmp_vault))
+    assert "held" in row and row.endswith("drift no") and "\u00b7" not in row and " | " in row
+    note.write_text(note.read_text(encoding="utf-8").replace("A reworded", "A twice reworded"), encoding="utf-8")
+    assert rows(gen(tmp_vault))[0].endswith("drift yes")
+
+
+def test_view_uses_promote_status_drift_logic():
+    src = (SCRIPTS / "gen_promotions_view.py").read_text(encoding="utf-8")
+    assert "import promote_status" in src and "item_hash(" not in src and "\u00b7" not in src
