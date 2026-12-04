@@ -94,9 +94,11 @@ def _query_overlap(vault, text):
     """Ranked (path, score) from vault_query.query when the module exists; None otherwise."""
     try:
         import vault_query
-        return [(r["path"], float(r.get("score", 0))) for r in vault_query.query(vault, text)]
-    except Exception:
+        hits = vault_query.query(vault, text, limit=5, sources=False)
+    except (Exception, SystemExit):      # no search.json yet, or no searchable words
         return None
+    # vault_query scores are small integers; scale them to the 0-1 range of the token overlap
+    return [(h["id"], min(1.0, float(h.get("score", 0)) / 10)) for h in hits if h.get("type") != "source"]
 
 
 def propose_links(vault, aa_clone):

@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: Use when the person asks what the vault does or which operation fits, for the vault as a whole or unclear requests, or names a memo, source, concept or entity note, the backlog, digesting or flagging. Routes to write, process, answer, discuss, mint, dream, sweep, brief, record, promote, memory.
+description: Use when the person asks what the vault does or which operation fits, for the vault as a whole or unclear requests, or names a memo, source, concept or entity note, the backlog, digesting or flagging. Routes to write, process, answer, discuss, mint, dream and sweep, brief, record, promote, memory.
 ---
 
 # The vault
