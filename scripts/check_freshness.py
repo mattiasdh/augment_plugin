@@ -118,10 +118,10 @@ def read_cache(path, key):
     return None
 
 
-def write_cache(path, key, state, detail):
+def write_cache(path, key, state, detail, code=0):
     try:
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"checked": time.time(), "state": state, "detail": detail,
+            json.dump({"checked": time.time(), "state": state, "detail": detail, "code": code,
                        "vault": os.path.abspath(ROOT), "key": key}, f)
     except OSError:
         pass
@@ -182,10 +182,12 @@ def main():
         path, key = cache_path(), head_key()
         hit = read_cache(path, key) if path and key else None
         if hit:
-            return emit(hit["detail"], 0, hit.get("state", ""))
+            # The cached result exits as the fetch that made it did (behind is 1), not always 0.
+            state = hit.get("state", "")
+            return emit(hit["detail"], hit.get("code", 1 if state == "behind" else 0), state)
     state, text, code = check()
     if path and key:
-        write_cache(path, key, state, text)
+        write_cache(path, key, state, text, code)
     return emit(text, code, state)
 
 

@@ -167,3 +167,14 @@ def test_freshness_one_line_when_unverified(clone, monkeypatch, capsys):
         _, _, out = run_fresh(vault, monkeypatch, capsys)
         ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
         assert "UNVERIFIED" in ctx and "\n" not in ctx
+
+
+def test_a_cached_behind_result_carries_the_same_exit_code_as_a_fresh_one(clone, tmp_path, monkeypatch):
+    vault, origin = clone
+    advance_origin(vault, origin, tmp_path)
+    seen = []
+    for _ in range(2):                                   # a real fetch, then the cache
+        mod = load("check_freshness", ["check_freshness.py", str(vault), "--hook"], monkeypatch)
+        monkeypatch.setattr(mod, "emit", lambda text, code, state="": seen.append((state, code)) or 0)
+        mod.main()
+    assert seen == [("behind", 1), ("behind", 1)]
