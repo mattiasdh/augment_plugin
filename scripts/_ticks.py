@@ -105,3 +105,26 @@ def parse(text):
         if item:
             out.append(item)
     return out
+
+
+def for_typography(text):
+    """`text` with the `## Your three` section reduced to what the model wrote there, for the typography checks.
+
+    A tick line keeps everything but its ` · ` separators (the format joins its parts by a middle dot, so the dot
+    is not a slip, but the words between are the model's and are still judged). The legend stays as it is. Every
+    other line in the section is the owner's own (a note under a tick, a sub-bullet, free prose) and is blanked.
+    Lines outside the section are untouched."""
+    out, inside = [], False
+    for ln in text.split("\n"):
+        if inside and (ln.startswith("## ") or ln.strip() == "---"):
+            inside = False
+        elif inside:
+            m = _BULLET.match(ln)
+            if m and parse_item(m.group(1)):
+                ln = ln.replace(SEP, " ")
+            elif ln.strip() != LEGEND:
+                ln = ""
+        elif ln.strip() == HEADING:
+            inside = True
+        out.append(ln)
+    return "\n".join(out)

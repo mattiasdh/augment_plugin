@@ -490,12 +490,9 @@ def main():
         # may carry any mark, and a citation must reproduce it or the link breaks),
         # so they are blanked before the prose is judged. WRITE_FLOW §0.
         body_ = _WIKILINK.sub(" ", strip_code(txt_))
-        # A briefing's tick lines (`_ticks.py`) are joined by a middle dot by design, and the
-        # owner edits them in Obsidian: their separators are not the model's prose.
-        for t_ in _ticks.section_lines(body_):
-            m_ = _ticks._BULLET.match(t_)
-            if m_ and _ticks.parse_item(m_.group(1)):
-                body_ = body_.replace(t_, " ")
+        # A briefing's tick lines (`_ticks.py`) are joined by a middle dot by design, so only those separators are
+        # dropped and the model's words in them are still judged; the owner's own notes under them are not judged.
+        body_ = _ticks.for_typography(body_)
         if "\u2014" in body_:
             findings.append(f"em dash (WRITE_FLOW §2): {p_}")
         if "\u00b7" in body_:
