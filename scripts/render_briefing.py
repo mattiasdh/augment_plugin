@@ -33,7 +33,7 @@ _cli.help_guard()
 
 import _ticks
 from _gen_util import fm_block, load_config, split_note, stamp, write_if_changed
-from gen_briefing import DATED, VIEW, dated
+from gen_briefing import DATED, VIEW, calendar_line, dated
 
 EARLIER = 7          # earlier briefings linked from the page's footer
 SUB = "\x1f"         # joins a list item to its sub-lines between parse and render
@@ -278,6 +278,9 @@ def render(root, cfg, path, files):
             out.append(f'<div class="act"><b>{inline(s, vault)}</b><p>{inline(t, vault)}</p></div>')
         out.append("</div>")
     out.append('</div></header><main class="band bottom"><div>')
+    line = calendar_line(fm.get("calendar"))       # the agenda's place, first in the note; shown even when its sections are absent
+    if line:
+        out.append(f'<p class="note">{html.escape(line)}</p>')
     for name, paras, items in lists:
         if not paras and not items:
             continue

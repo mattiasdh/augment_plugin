@@ -120,8 +120,8 @@ def holidays(b, year):
 
 
 def working(day, b):
-    """(is a working day, why not): a day `briefing.days` lists that is no holiday or closure."""
-    days = [str(d).strip().lower()[:3] for d in (b.get("days") or DAYS[:5])]
+    """(is a working day, why not): a day `briefing.days` lists (all seven by default) that is no holiday or closure."""
+    days = [str(d).strip().lower()[:3] for d in (b.get("days") or DAYS)]
     if DAYS[day.weekday()] not in days:
         return False, f"{DAYS[day.weekday()]} is not a briefing day (briefing.days: {', '.join(days)})"
     if day in holidays(b, day.year):
@@ -138,6 +138,33 @@ def look_ahead(morning, b):
         nxt += datetime.timedelta(days=1)
     head = "Tomorrow" if nxt == morning + datetime.timedelta(days=1) else f"{nxt:%A} {nxt.day} {nxt:%B}"
     return [{"date": morning.isoformat(), "heading": "Today"}, {"date": nxt.isoformat(), "heading": head}]
+
+
+CALENDAR_STATES = ("ok", "not-attached", "expired", "error")
+CLASS = re.compile(r"[a-z0-9_-]{1,40}")
+CALENDAR_LINES = {
+    "not-attached": "Agenda: the calendar connector is not attached to the nightly routine; "
+                    "attach Microsoft 365 in the routine's settings.",
+    "expired": "Agenda: the Microsoft 365 sign-in has expired; reconnect it in claude.ai Settings, Connectors.",
+    "error": "Agenda: the calendar lookup failed ({cls}); the briefing is complete without it.",
+}
+
+
+def calendar_status(value):
+    """`ok | not-attached | expired | error[:<class>]` as (state, class), or None when it is anything else.
+    The class is short and plain, so connector error text can never reach the note."""
+    state, colon, cls = str(value or "").strip().partition(":")
+    if state not in CALENDAR_STATES or (colon and (state != "error" or not CLASS.fullmatch(cls))):
+        return None
+    return state, cls
+
+
+def calendar_line(value):
+    """The one-line status the page shows for a recorded calendar state; "" for ok, unknown or invalid."""
+    st = calendar_status(value)
+    if not st or st[0] == "ok":
+        return ""
+    return CALENDAR_LINES[st[0]].format(cls=st[1] or "unknown")
 
 
 def dated_path(day):
@@ -513,7 +540,12 @@ def main():
     ap.add_argument("--until")
     ap.add_argument("--scheduled", action="store_true",
                     help="the nightly run: print SKIP and stop on a day briefing.days does not list")
+    ap.add_argument("--calendar", help="how the calendar lookup went: ok, not-attached, expired or error[:<class>]; "
+                    "recorded in the facts, absent = unknown")
     a = ap.parse_args()
+    if a.calendar is not None and calendar_status(a.calendar) is None:
+        ap.error("--calendar takes ok, not-attached, expired or error[:<class>] with a class of 1 to 40 characters "
+                 f"from a-z, 0-9, _ and -; got {a.calendar[:60]!r}")
     root = os.path.abspath(a.vault)
     if not os.path.isfile(os.path.join(root, M.MARKER)):
         print(f"REFUSED: {root} is not a vault (no {M.MARKER})")
@@ -585,6 +617,7 @@ def main():
         "heading_date": f"{morning:%A} {morning.day} {morning:%B %Y}",
         "previous_briefing": earlier[0] if earlier else None,
         "look_ahead": look_ahead(morning, b) if b.get("calendar", True) is not False else [],
+        "calendar": a.calendar,
         "calendar_owner": b.get("calendar_owner"),
         "calendar_account": b.get("calendar_account"),
         "project_names": project_names(root, ents, cfg),
