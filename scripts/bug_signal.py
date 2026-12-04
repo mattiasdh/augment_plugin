@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""When a plugin script breaks, say so and ask for a proposed fix (skills/dream, Self-improvement).
+"""When a plugin script breaks, say so and ask for a proposed fix (skills/dream/references/self-improvement.md).
 
 The scripts rarely change, so a break shows up the day a phase first needs the
 script, and the easy move then is to work around it and forget it. This turns the

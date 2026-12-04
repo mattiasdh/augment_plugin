@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plugin checks itself: does every script still run here (skills/dream, Self-improvement).
+"""The plugin checks itself: does every script still run here (skills/dream/references/self-improvement.md).
 
 A script that no longer parses on the interpreter the nightly cycle runs fails only
 when its phase is reached, and then gets worked around in the moment rather than

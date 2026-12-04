@@ -1,0 +1,43 @@
+# Dream: prepare the decisions and rank them
+
+Runs as: one subagent on Sonnet, after the conductor has run `night_plan.py` a second time and its `rank` says run (an item was added, updated or changed state since the newest ranking file, or ticks were applied). Reads `reference/statuses.md`. It is the one subagent that writes to the queue, and only through `sweep_queue.py update`, while no other phase writes.
+
+The pool is every open, unanswered item, with what the scripts know about each (revision, recommendation, signals, what approving does):
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> ranked --json
+```
+
+## 1. Prepare every new or changed item
+
+For each item in the pool with no prepared lines, or whose finding moved since they were written, write them in one call:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/sweep_queue.py" <vault> update <ID> --recommendation approve|hold|reject --reason "<one sentence why>" --on-approve '<command>' [--on-approve '<command>'] --on-reject '<command>'|none --signals "age=<days> blocks=<yes|no> settles=<n>"
+```
+
+- **The recommendation** is approve, hold or reject, with one sentence why. It is advice the person reads in the briefing, so it says what the cycle knows, including when that is little.
+- **`on-approve`** is the exact command or commands approving performs, and **`on-reject`** the one that records the refusal so the item is not proposed again (`dismiss_pairs.py` for a pair, with `--keep` for a declined removal), or `none`. A tick runs them with no one watching, so write them as you would run them.
+- **Only the allowed form.** Every command is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py" <args>`, `<name>` one of `apply_keywords`, `apply_aliases`, `dismiss_pairs`, `record_rename`, `note_record`, `source_write`, `memory_write`. Commands run from the vault root without a shell, so `<vault>` is written `.`, every argument holding a space or a `#` is double-quoted for shlex, and there is no `&&`, `;`, `>`, `|`, backtick or other `$`. The queue refuses anything else. Never `sweep_queue.py` itself: a nested queue command waits on its parent's lock and fails.
+- **Every command is idempotent.** A failed approve with several commands leaves the item as it was, and the next approve re-runs the ones that already succeeded. `apply_keywords.py` leaves a tag already present alone, `dismiss_pairs.py` skips a pair it already carries, `record_rename.py` reports a recorded rename `already recorded`, and `source_write.py set` leaves a value already there. `note_record.py` and `memory_write.py` write a fresh ledger line on every run: give at most one of them, as the last command, and only where a repeat is harmless.
+- **Work that needs a model** (a split, a supersession, a tension note, a merge) gets the one line `--on-approve "queue for rebuild: <note path> -- <instruction>"`: approving leaves the item pending, and the next night's rebuild phase does the work.
+- **Holding a backlog source** is a ruling written on the source (`reference/statuses.md`): `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/source_write.py" <vault> set <path> augment "#held"`, which also stops it waking the consolidate phase.
+- **`signals`** are inputs to the ranking, not the ranking: the item's age in days, whether it blocks something (a relation batch, a rebuild, a source left unprocessed), and how many items or pairs it would settle. Refresh them on every item each night; a change to `signals` alone does not move the revision.
+
+An update to what answering does bumps the item's revision, and a tick only applies at the revision the briefing showed, so change prepared lines only when the item itself changed.
+
+## 2. Rank and name three
+
+Rank the whole pool and choose the three that matter most to the person tomorrow: what blocks other work, what settles the most, what has waited longest, and what they can still judge against a source they remember. The signals inform this; they do not decide it, since a high score on trivia is still trivia. Write the ranking for the briefing's morning, which is the date the briefing phase runs on in `briefing.timezone` (today, minutes from now), as `augment_wiki/view/briefings/ranking-YYYYMMDD.json`, exactly in the form `gen_briefing.py` reads:
+
+```
+{"top": [{"id": "CV-261204-1", "rev": 2, "line": "a-note gets Keyword another-note", "tickable": true}],
+ "reasons": {"CV-261204-1": "settles two pairs and blocks the relation batch"}}
+```
+
+- `top` lists at most three items, most important first. `id` is the item's id as `ranked` prints it, and `rev` the revision it has now, after the updates above: an entry whose item moves to another revision is dropped from the briefing ("changed since ranked").
+- `line` is one plain English line naming the proposal, no newline (wikilinks allowed): the part of the tick line after the id.
+- `tickable` is `false` when approving needs a conversation (a split's target notes, a supersession's wording), so the briefing shows it to answer in a sweep; `true` otherwise.
+- `reasons` maps each id to one line saying why it is in the three.
+
+Return a summary of at most 20 lines: items prepared, the three with their reasons, and any item left unprepared and why.

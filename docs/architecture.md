@@ -32,10 +32,10 @@ The cost of a request is the skill plus what it names, not the whole plugin.
 |---|---|
 | "what do we know about X" | `answer` and the freshness rule |
 | "capture this" | `write`, the writing rules, provenance, statuses |
-| the nightly cycle | `dream`, all four rules, and four reference fragments |
+| the nightly cycle | `dream`, a conductor; each phase's reference under `skills/dream/references/` only on a night the plan runs it, the judgement phases in subagents that load their own rules |
 | "remember how that connector works" | `remember` and the memory reference |
 
-The cycle legitimately needs most of the set, and that is the honest shape of it: the win is not that everything got smaller but that the light operations stopped paying for the heavy one.
+The cycle still needs most of the set over a busy night, but no longer in one context: the conductor reads its body, the night plan and the references of the phases it runs, and a quiet night skips the rest. The light operations stopped paying for the heavy one.
 
 ## Why a plugin rather than a skill
 
