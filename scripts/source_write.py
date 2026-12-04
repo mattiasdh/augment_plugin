@@ -9,8 +9,8 @@ reproduce file bytes through a model:
   set      one system key in the frontmatter: `augment:` (the status),
            `created:`, `updated:` or `assisted_by:`. Metadata, outside the v2
            hash, so the content hash must come out unchanged, and the write is
-           refused if it would not. An `augment` value must be one of the four
-           statuses (`#to-process`, `#excluded`, `#processed #linked`,
+           refused if it would not. An `augment` value must be one of the five
+           statuses (`#to-process`, `#held`, `#excluded`, `#processed #linked`,
            `#processed #unlinked`); anything else, a typo included, is refused
            and the file is left as it was. `set --from-index` takes no path:
            it writes `augment:` and `wiki:` of every processed source from the
@@ -40,7 +40,7 @@ from hash_source import content_hash_bytes
 from _gen_util import source_path
 
 KEYS = ("augment", "created", "updated", "assisted_by")
-STATUSES = ("#to-process", "#excluded", "#processed #linked", "#processed #unlinked")
+STATUSES = ("#to-process", "#held", "#excluded", "#processed #linked", "#processed #unlinked")
 _DECL = re.compile(rb"^(Status|augment|wiki|created|updated|assisted_by):")
 _BOM = b"\xef\xbb\xbf"
 

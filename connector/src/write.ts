@@ -199,7 +199,7 @@ async function sourceFor(repo: Repo, path: string): Promise<string> {
 }
 
 /** The statuses a source's `augment:` takes, as `source_write.py` STATUSES: anything else, a typo included, is refused. */
-export const STATUSES = ["#to-process", "#excluded", "#processed #linked", "#processed #unlinked"];
+export const STATUSES = ["#to-process", "#held", "#excluded", "#processed #linked", "#processed #unlinked"];
 
 const VALUE: Record<string, RegExp> = {
   augment: new RegExp(`^(?:${STATUSES.join("|")})$`),

@@ -89,7 +89,7 @@ def test_quiet_night_runs_only_always_phases(tmp_repo_vault):
 
 def test_output_keys_are_exact(tmp_repo_vault):
     result = plan(tmp_repo_vault)
-    assert list(result) == ["full", "phases"]
+    assert list(result) == ["full", "phases", "report_inputs"]
     assert list(result["phases"]) == PHASE_KEYS
     assert all(list(v) == ["run", "why"] and isinstance(v["why"], str) and v["why"]
                for v in result["phases"].values())
@@ -202,7 +202,7 @@ def test_held_backlog_does_not_wake_consolidate(tmp_repo_vault):
     add_item(tmp_repo_vault, "2026-12-01", text=f"decide whether `{BACKLOG}` is ever read")
     result = plan(tmp_repo_vault)
     assert result["phases"]["consolidate"]["run"] is False
-    assert result["phases"]["consolidate"]["why"] == "no unheld backlog (2 held)"
+    assert result["phases"]["consolidate"]["why"] == "nothing unruled in the backlog (2 held)"
 
 
 def test_a_resolved_item_no_longer_holds_its_source(tmp_repo_vault):
@@ -227,11 +227,59 @@ def test_restyle_pending_wakes_restyle(tmp_repo_vault):
     assert plan(tmp_repo_vault)["phases"]["restyle"] == {"run": True, "why": "2 notes pending"}
 
 
-def test_memory_findings_wake_memory(tmp_repo_vault):
+CARD = """---
+type: tool
+title: Invented tool card
+summary: One invented line.
+status: active
+keywords: [invented]
+seen: {seen}
+created: 2020-01-01
+updated: {updated}
+by: tester
+---
+A lesson.
+"""
+
+
+def card(vault, name="c-1", seen=2, updated="2026-12-01", text=None):
+    p = vault / "augment_memory" / "card" / f"{name}.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text or CARD.format(seen=seen, updated=updated), encoding="utf-8")
+
+
+def write_memory_index(vault):
+    r = subprocess.run([sys.executable, str(SCRIPTS / "gen_memory_index.py"), str(vault)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_a_memory_defect_wakes_memory(tmp_repo_vault):
+    card(tmp_repo_vault, text="---\ntitle: invented\n---\nA lesson.\n")
+    result = plan(tmp_repo_vault)
+    assert result["phases"]["memory"]["run"] is True and "DEFECT" in result["phases"]["memory"]["why"]
+
+
+def test_a_memory_index_change_wakes_memory(tmp_repo_vault):
+    card(tmp_repo_vault)                                    # a card and no index file yet
+    assert plan(tmp_repo_vault)["phases"]["memory"] == {"run": True, "why": "index would change"}
+
+
+def test_standing_memory_findings_go_to_the_report_not_the_phase(tmp_repo_vault):
+    card(tmp_repo_vault, seen=1, updated="2020-01-01")      # a DECAY proposal for the sweep
     offers = tmp_repo_vault / "augment_memory" / "offers"
     offers.mkdir(parents=True)
     (offers / "waiting.md").write_text("Content waiting for the sweep.\n", encoding="utf-8")
-    assert plan(tmp_repo_vault)["phases"]["memory"] == {"run": True, "why": "1 OFFER"}
+    write_memory_index(tmp_repo_vault)
+    result = plan(tmp_repo_vault)
+    assert result["phases"]["memory"]["run"] is False
+    assert result["phases"]["memory"]["why"].startswith("no DEFECT, LIKELY SAME or index change")
+    kinds = [l.split()[0] for l in result["report_inputs"]["memory"]]
+    assert sorted(kinds) == ["DECAY", "OFFER"]
+    assert plan(tmp_repo_vault, "--force-full")["report_inputs"]["memory"] == result["report_inputs"]["memory"]
+
+
+def test_a_quiet_vault_has_no_report_inputs(tmp_repo_vault):
+    assert plan(tmp_repo_vault)["report_inputs"] == {}
 
 
 def test_ticks_wake_apply_ticks_and_rank(tmp_repo_vault):
@@ -343,3 +391,80 @@ def test_the_plan_names_the_configured_slice(tmp_repo_vault):
 def test_gen_relations_draws_the_configured_slice():
     text = (SCRIPTS / "gen_relations.py").read_text(encoding="utf-8")
     assert "SLICE = 20" not in text and "slice_size(load_config(ROOT))" in text
+
+
+# ---- the backlog: rulings on the source, split-path items, harvest logs, explicit tags ----
+
+def test_a_held_or_excluded_source_is_reported_separately(tmp_repo_vault):
+    folder = tmp_repo_vault / "notes/10-19 Practice"
+    (folder / "work.md").write_text("# Work\n\nInvented.\n", encoding="utf-8")
+    (folder / "held.md").write_text('---\naugment: "#held"\n---\n# H\n', encoding="utf-8")
+    (folder / "excluded-a.md").write_text('---\naugment: "#excluded"\n---\n# E\n', encoding="utf-8")
+    (folder / "excluded-b.md").write_text('---\naugment: "#excluded"\n---\n# E\n', encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {
+        "run": True, "why": "1 unprocessed #to-process, 1 held, 2 excluded"}
+    (folder / "work.md").unlink()
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {
+        "run": False, "why": "nothing unruled in the backlog (1 held, 2 excluded)"}
+
+
+def test_removing_the_hold_releases_the_source(tmp_repo_vault):
+    held = tmp_repo_vault / "notes/10-19 Practice/held.md"
+    held.write_text('---\naugment: "#held"\n---\n# H\n', encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
+    held.write_text('---\naugment: "#to-process"\n---\n# H\n', encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is True
+
+
+def test_an_item_naming_the_path_in_split_spans_holds_the_source(tmp_repo_vault):
+    sub = tmp_repo_vault / "notes/10-19 Practice/Fire"
+    sub.mkdir()
+    (sub / "AR incendie Structure.md").write_text("# AR\n\nInvented.\n", encoding="utf-8")
+    add_item(tmp_repo_vault, "2026-12-01", text="the folder `notes/10-19 Practice/Fire/` and the file `AR incendie Structure.md`: read or leave")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
+
+
+def test_an_ambiguous_basename_does_not_hold_either_source(tmp_repo_vault):
+    for sub in ("a", "b"):
+        (tmp_repo_vault / "notes/10-19 Practice" / sub).mkdir()
+        (tmp_repo_vault / "notes/10-19 Practice" / sub / "notes.md").write_text("# N\n\nInvented.\n", encoding="utf-8")
+    add_item(tmp_repo_vault, "2026-12-01", text="decide about `notes.md`")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["why"] == "2 unprocessed #to-process"
+
+
+def test_a_harvest_only_folder_wakes_consolidate(tmp_repo_vault):
+    log = tmp_repo_vault / "notes/20-29 Clients/245 Harbour/log"
+    log.mkdir(parents=True)
+    (log / "2026-12-01 site log.md").write_text("# Log\n\nInvented decision.\n", encoding="utf-8")
+    cfg = tmp_repo_vault / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'harvest:\n  mode: decision-harvest\n'
+                   '  paths: ["notes/20-29 Clients >=200 project logs"]\n', encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {"run": True, "why": "1 harvest log(s)"}
+
+
+def test_a_processed_harvest_log_does_not_wake_consolidate(tmp_repo_vault):
+    log = tmp_repo_vault / "notes/20-29 Clients/245 Harbour"
+    log.mkdir(parents=True)
+    (log / "log.md").write_text("# Log\n\nInvented decision.\n", encoding="utf-8")
+    cfg = tmp_repo_vault / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'harvest:\n  paths: ["notes/20-29 Clients/245 Harbour"]\n', encoding="utf-8")
+    index_add(tmp_repo_vault, {"id": "notes/20-29 Clients/245 Harbour/log.md", "kind": "note", "hash": "00000000",
+                               "status": "processed", "processed": "2026-12-01", "produced": []})
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False
+
+
+def test_an_explicit_to_process_tag_outside_a_default_folder_wakes_consolidate(tmp_repo_vault):
+    other = tmp_repo_vault / "notes/30-39 Misc"
+    other.mkdir()
+    (other / "tagged.md").write_text('---\naugment: "#to-process"\n---\n# T\n\nInvented.\n', encoding="utf-8")
+    (other / "untagged.md").write_text("# U\n\nInvented.\n", encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"] == {"run": True, "why": "1 tagged #to-process"}
+
+
+def test_an_explicit_tag_in_an_out_of_scope_folder_is_not_work(tmp_repo_vault):
+    cfg = tmp_repo_vault / "augment_wiki" / "config.yaml"
+    cfg.write_text(cfg.read_text(encoding="utf-8") + '    - path: "notes/30-39 Misc"\n      in_scope: false\n', encoding="utf-8")
+    other = tmp_repo_vault / "notes/30-39 Misc"
+    other.mkdir()
+    (other / "tagged.md").write_text('---\naugment: "#to-process"\n---\n# T\n', encoding="utf-8")
+    assert plan(tmp_repo_vault)["phases"]["consolidate"]["run"] is False

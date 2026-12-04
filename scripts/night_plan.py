@@ -11,9 +11,11 @@ date (default today; it picks the weekday of a full night). `--force-full` runs 
 Text output is a header and one line per phase, `RUN` or `skip`, then the evidence that
 decided it. `--json` prints exactly
 
-    {"full": false, "phases": {"fold": {"run": true, "why": "1 history file pending"}, ...}}
+    {"full": false, "phases": {"fold": {"run": true, "why": "1 history file pending"}, ...},
+     "report_inputs": {"memory": ["DECAY  card-slug: seen once, ..."]}}
 
-with the phases in this order: fold, record, consolidate, rebuild, restyle, compact,
+`report_inputs` holds what the always-run report should carry and no phase needs (empty when
+there is none). The phases are in this order: fold, record, consolidate, rebuild, restyle, compact,
 conformance, convergence, memory, apply_ticks, rank, report, brief, marker. A phase's `why`
 names the evidence (`3 drift, 1 rename`), or says what was not found.
 
@@ -23,19 +25,25 @@ Each phase wakes on one input, and a night that has none of them skips it:
                  `compact_index.py` has not already merged (name and sha-256 in the sidecar)
     record       `detect_changes.py --json` finds drift, a rename, a missing source or a
                  reappeared path (a notice alone does not)
-    consolidate  an unprocessed `#to-process` source nobody has ruled on: an in-scope file
-                 under a `#to-process` folder default with no index entry (the declared-folder
-                 backlog of `gen_verify_queue.py`, minus files over 1500 lines and the likely
-                 new half of a pending rename), that is not held. A source is held when an open
-                 or held queue item names its path, or its own `augment:` value carries `#held`
-                 (`#excluded` there is a ruling too). Held sources are counted in `why`, not woken.
+    consolidate  an unprocessed source nobody has ruled on, by one of three ways in: an in-scope
+                 file under a `#to-process` folder default with no index entry (the declared-folder
+                 backlog of `gen_verify_queue.py`, minus files over 1500 lines and the likely new
+                 half of a pending rename); a file under `harvest.paths` (the `>=N` form resolved as
+                 gen_verify_queue does) that is not processed; an unindexed file in an in-scope or
+                 undecided folder whose own `augment:` carries `#to-process`. Ruled, so never work,
+                 and counted in `why` as `N held, M excluded`: `#excluded` on the source's own
+                 `augment:` line; `#held` there (`source_write.py <vault> set <path> augment "#held"`;
+                 removing it, or `#to-process`, releases the source); or an open or held queue item
+                 naming the path in full, or by a basename unique among the candidates.
     rebuild      a wiki note whose index status is `#stale`; a source that drifted (or was
                  renamed with an edit) and has notes citing it, which the record phase marks
                  `#stale` tonight; an item approved and pending a rebuild; or a tick about to
                  approve an item whose action is a rebuild
     restyle      `restyle_queue.py status` reports notes pending
-    memory       `gen_memory_index.py --check` reports a finding (DEFECT, LIKELY SAME, UNSTABLE,
-                 DECAY, OFFER) or an index that would change
+    memory       `gen_memory_index.py --check` reports a DEFECT or LIKELY SAME (what dream 7b acts
+                 on), or the index would change (ignored when there is no card). UNSTABLE, DECAY and
+                 OFFER stand until the sweep rules on them, so they do not wake the phase: they
+                 are passed to the always-run report as `report_inputs.memory` in the JSON
     apply_ticks  `apply_ticks.py --dry-run --json` reports a tick it would apply
     rank         an open queue item was added or updated, or a ranked item changed state or
                  revision, since the newest `view/briefings/ranking-YYYYMMDD.json`; ticks about
@@ -78,6 +86,7 @@ OVERSIZE_LINES = 1500        # gen_verify_queue.py: a larger source is held back
 NOTE_TYPES = ("concept", "entity", "tension", "theme", "hub", "view")
 _RANKING = re.compile(r"ranking-(\d{8})\.json$")
 _STAMP = re.compile(r"\*\*(\d{4}-\d{2}-\d{2})\b")
+_ACTIONABLE = re.compile(r"^(DEFECT|LIKELY SAME)\b")      # what dream 7b acts on; the rest only goes to the report
 _FINDING = re.compile(r"^(DEFECT|LIKELY SAME|UNSTABLE|DECAY|OFFER)\b")
 
 
@@ -190,35 +199,98 @@ def line_count(vault, rel):
         return 0
 
 
-def backlog(vault, cfg, index, findings, items):
-    """(work, held): the unindexed `#to-process` sources waiting, and the ones held back, as paths.
+def harvest_dirs(vault, cfg):
+    """The folders `harvest.paths` declares, resolved as `gen_verify_queue.py` does: a literal folder,
+    or `<base> >=N <label>`, the subfolders of `<base>` whose number is N or more."""
+    out = []
+    for p in ((cfg.get("harvest") or {}).get("paths") or []):
+        m = re.match(r"(.+?)\s*>=\s*(\d+)", str(p))
+        if m:
+            base, thr = m.group(1).strip(), int(m.group(2))
+            bd = os.path.join(vault, base)
+            if os.path.isdir(bd):
+                for name in sorted(os.listdir(bd)):
+                    lead = re.match(r"(\d+)", name)
+                    if os.path.isdir(os.path.join(bd, name)) and lead and int(lead.group(1)) >= thr:
+                        out.append(os.path.join(base, name))
+        elif os.path.isdir(os.path.join(vault, str(p))):
+            out.append(str(p))
+    return out
 
-    The declared-folder backlog of `gen_verify_queue.py`: files an in-scope `#to-process` rule
-    governs, with no index entry, over-large ones and the new half of a pending rename left out.
-    Held: an open or held queue item names the path, or the source's `augment:` carries `#held`
-    (or `#excluded`, which is a ruling too)."""
+
+def md_files(vault, folder):
+    return [nfc(os.path.relpath(f, vault)) for f in
+            sorted(glob.glob(os.path.join(vault, folder, "**/*.md"), recursive=True))]
+
+
+def vault_md_files(vault):
+    """Every `.md` of the vault outside the method folders and dot-folders, as vault-relative paths."""
+    out = []
+    for base, dirs, files in os.walk(vault):
+        top = os.path.relpath(base, vault).split(os.sep)[0]
+        if top in ("augment_wiki", "augment_memory", "augment_plugin") or (top.startswith(".") and top != "."):
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        out += [nfc(os.path.relpath(os.path.join(base, f), vault)) for f in files if f.endswith(".md")]
+    return sorted(out)
+
+
+def backlog(vault, cfg, index, findings, items):
+    """The unprocessed sources waiting for the consolidate phase: {"work", "held", "excluded"} as
+    {path: kind} / [path], kind one of `folder`, `harvest`, `tagged`.
+
+    Three ways in: an in-scope file a `#to-process` folder default governs with no index entry
+    (`gen_verify_queue.py`'s declared-folder backlog; over-large files and the new half of a pending
+    rename left out); a file under `harvest.paths` that is not processed; an unindexed file in an
+    in-scope or undecided folder whose own `augment:` carries `#to-process`.
+    Ruled, so never work: `#excluded` on its own `augment:` line (excluded); `#held` there, or an open
+    or held queue item that names the path in full, or by a basename unique among the candidates (held)."""
     indexed = {nfc(e["id"]) for e in index if str(e.get("id", "")).endswith(".md")}
+    processed = {nfc(e["id"]) for e in index if str(e.get("id", "")).endswith(".md")
+                 and not str(e["id"]).startswith("augment_wiki/") and e.get("status") == "processed"}
     renaming = {nfc(f["new"]) for f in findings if f.get("type") == "rename" and f.get("new")}
     live = [nfc(i.text) for i in items if i.state in ("open", "held")]
-    work, held = [], []
+    cand = {}                                    # path -> kind, the first way in wins
+
     for r in ((cfg.get("scope") or {}).get("rules") or []):
         if not (r.get("in_scope") or r.get("in_scope_from") is not None) or r.get("default") != "#to-process":
             continue
-        full = os.path.join(vault, str(r.get("path", "")))
-        if not os.path.isdir(full):
+        if not os.path.isdir(os.path.join(vault, str(r.get("path", "")))):
             continue
-        for f in sorted(glob.glob(os.path.join(full, "**/*.md"), recursive=True)):
-            rel = nfc(os.path.relpath(f, vault))
+        for rel in md_files(vault, str(r.get("path", ""))):
             if governing_rule(rel, cfg) is not r or scope_of(rel, cfg) != "in":
                 continue
             if rel in indexed or rel in renaming or line_count(vault, rel) > OVERSIZE_LINES:
                 continue
-            names = {rel, nfc(display_path(rel, cfg))}
-            if any(n in text for n in names for text in live) or source_tags(vault, rel) & {"#held", "#excluded"}:
-                held.append(rel)
-            else:
-                work.append(rel)
-    return work, held
+            cand.setdefault(rel, "folder")
+    for d in harvest_dirs(vault, cfg):
+        for rel in md_files(vault, d):
+            if rel not in processed and rel not in renaming:
+                cand.setdefault(rel, "harvest")
+    for rel in vault_md_files(vault):
+        if rel in cand or rel in indexed or rel in renaming:
+            continue
+        if scope_of(rel, cfg) in ("in", "undecided") and "#to-process" in source_tags(vault, rel):
+            cand[rel] = "tagged"
+
+    names = {}
+    for rel in cand:
+        names[os.path.basename(rel)] = names.get(os.path.basename(rel), 0) + 1
+    work, held, excluded = {}, [], []
+    for rel, kind in cand.items():
+        tags = source_tags(vault, rel)
+        keys = {rel, nfc(display_path(rel, cfg))}
+        base = os.path.basename(rel)
+        if names[base] == 1:
+            keys.add(base)
+        if "#excluded" in tags:
+            excluded.append(rel)
+        elif "#held" in tags or any(k in text for k in keys for text in live):
+            held.append(rel)
+        else:
+            work[rel] = kind
+    return {"work": work, "held": held, "excluded": excluded}
 
 
 def restyle_pending(vault):
@@ -332,14 +404,17 @@ def plan(vault, date, force_full=False):
     elif real:
         wake("record", counts(real, ("drift", "rename", "missing", "reappeared")))
 
-    work, held = [], []
+    bl = {"work": {}, "held": [], "excluded": []}
     try:
-        work, held = backlog(vault, cfg, index, findings, items)
+        bl = backlog(vault, cfg, index, findings, items)
     except Exception as e:
         wake("consolidate", f"backlog unreadable ({e.__class__.__name__}: {e})")
-    if work:
-        wake("consolidate", f"{len(work)} unprocessed #to-process, {len(held)} held" if held
-             else f"{len(work)} unprocessed #to-process")
+    ruled = join([f"{len(bl['held'])} held" if bl["held"] else "", f"{len(bl['excluded'])} excluded" if bl["excluded"] else ""])
+    if bl["work"]:
+        kinds = list(bl["work"].values())
+        wake("consolidate", join([f"{kinds.count('folder')} unprocessed #to-process" if "folder" in kinds else "",
+                                  f"{kinds.count('harvest')} harvest log(s)" if "harvest" in kinds else "",
+                                  f"{kinds.count('tagged')} tagged #to-process" if "tagged" in kinds else "", ruled]))
 
     stale = [e for e in index if str(e.get("id", "")).startswith("augment_wiki/")
              and e.get("type") in NOTE_TYPES and e.get("status") == "#stale"]
@@ -373,14 +448,22 @@ def plan(vault, date, force_full=False):
         wake("restyle", f"{n} notes pending")
 
     lines, would_change, err = memory_findings(vault)
+    report_inputs = {}
+    mem_skip = "no DEFECT, LIKELY SAME or index change"
     if err:
         wake("memory", err)
-    elif lines or would_change:
-        kinds = {}
-        for l in lines:
-            k = _FINDING.match(l).group(1)
-            kinds[k] = kinds.get(k, 0) + 1
-        wake("memory", join([f"{v} {k}" for k, v in kinds.items()] + (["index would change"] if would_change else [])))
+    else:
+        acts = [l for l in lines if _ACTIONABLE.match(l)]
+        rest = [l for l in lines if not _ACTIONABLE.match(l)]
+        if rest:
+            report_inputs["memory"] = [" ".join(l.split()) for l in rest]
+            mem_skip += f" ({len(rest)} standing finding(s) go to the report)"
+        if acts or would_change:
+            kinds = {}
+            for l in acts:
+                k = _FINDING.match(l).group(1)
+                kinds[k] = kinds.get(k, 0) + 1
+            wake("memory", join([f"{v} {k}" for k, v in kinds.items()] + (["index would change"] if would_change else [])))
 
     day, top, rank_err = newest_ranking(vault)
     open_items = [i for i in items if i.state == "open"]
@@ -407,10 +490,10 @@ def plan(vault, date, force_full=False):
     skips = {
         "fold": "no pending connector or usage files",
         "record": "no drift, rename, missing or reappeared source",
-        "consolidate": (f"no unheld backlog ({len(held)} held)" if held else "no unprocessed #to-process source"),
+        "consolidate": (f"nothing unruled in the backlog ({ruled})" if ruled else "no unprocessed #to-process source"),
         "rebuild": "no stale note, no changed source, no approved rebuild",
         "restyle": "no restyle queue pending",
-        "memory": "no memory finding",
+        "memory": mem_skip,
         "apply_ticks": "no tick to apply",
         "rank": rank_skip or "queue unchanged",
     }
@@ -425,7 +508,7 @@ def plan(vault, date, force_full=False):
             out[ph] = {"run": True, "why": f"{full_why}; {skips[ph]}"}
         else:
             out[ph] = {"run": False, "why": skips[ph]}
-    return {"full": full, "phases": out}
+    return {"full": full, "phases": out, "report_inputs": report_inputs}
 
 
 def render(result, date):

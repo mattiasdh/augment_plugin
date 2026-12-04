@@ -10,13 +10,15 @@ The first two are the person's declared intent. The rest are written by the syst
 |---|---|---|
 | `#to-process` | queued for processing | person |
 | `#excluded` | never process, permanent exclusion | person |
-| `#held` | on the `augment:` line beside `#to-process`: the person's hold; the unprocessed source waits and does not wake the nightly consolidate phase | person |
+| `#held` | the person's hold on a source in the backlog: it waits, and does not wake the nightly consolidate phase | person |
 | `#processed #linked` | processed, and at least one wiki note cites it | `process`, through `sync_source_state.py` |
 | `#processed #unlinked` | processed, but no wiki note cites it | `process`, through `sync_source_state.py` |
 | `deleted` (index only) | the file was removed from the source tree by the person | `record_rename.py`, nightly or at the sweep |
 | `renamed` (index only) | the path was retired on a rename; a fresh entry carries the new path | `record_rename.py`, nightly or at the sweep |
 
 The status carries two dimensions so both are filterable at a glance: a **lifecycle** tag and, for a processed source, a **linkage** tag. The linkage mirrors what the index already knows and is duplicated onto the source only so the person can filter unlinked material directly in their editor.
+
+**Holding a backlog source is a ruling written on the source.** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/source_write.py" <vault> set <path> augment "#held"` (the connector's `source_set` does the same); the nightly plan then counts it as held, not as work, and a held or excluded source is reported apart from the unprocessed. Removing the tag, or setting `#to-process`, releases it. An open or held queue item that names the source holds it too, but only while the item lives; the tag is what lasts.
 
 `#excluded` is the confidentiality escape hatch. Client-sensitive material is excluded by declaration, not by hoping the compiler behaves.
 

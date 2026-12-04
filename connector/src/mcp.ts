@@ -243,7 +243,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "source_set",
-    description: "Set one system key of a source note's frontmatter, as source_write.py set does: augment (its state, e.g. #to-process or #excluded), created, updated or assisted_by. The person's own keys and the body are never touched, and the write is refused if it would move the content hash. Filing decisions are the person's: set a state only when they say so.",
+    description: "Set one system key of a source note's frontmatter, as source_write.py set does: augment (its state, e.g. #to-process, #held or #excluded), created, updated or assisted_by. The person's own keys and the body are never touched, and the write is refused if it would move the content hash. Filing decisions are the person's: set a state only when they say so.",
     inputSchema: { type: "object", required: ["path", "key", "value"], properties: {
       path: str("The source's path from the vault root."), key: { type: "string", enum: ["augment", "created", "updated", "assisted_by"] },
       value: str("For augment, the tag with its #; dates as YYYY-MM-DD HH:MM.") } },
