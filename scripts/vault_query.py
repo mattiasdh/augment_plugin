@@ -186,6 +186,9 @@ def render(hits, note, limit, words):
         return f"nothing in the wiki matches: {' '.join(sorted(tokens(words)))}. Titles, aliases, keywords, summaries and source paths were searched; try the names a note or its sources would use."
     lines = [f"({note})"] if note else []
     for h in hits[:limit]:
+        if h["type"] == "source":                  # the connector's row: no title, no summary line
+            lines.append(f"{h['score']:>3}  {h['id']}  [source, {h['summary']}]")
+            continue
         kind = f" {h['kind']}" if h["kind"] else ""
         used = "" if h["used"] is None else (f"  (last used {h['used']})" if h["used"] != "never" else "  (not used since usage recording began)")
         lines.append(f"{h['score']:>3}  {h['id']}  [{h['type']}{kind}, {h['status'] or ''}] {h['title']}{used}")

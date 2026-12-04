@@ -36,6 +36,22 @@ def test_parity_with_fixture_queries(vault):
         assert got == c["hits"], c["query"]
 
 
+def test_parity_with_fixture_queries_with_sources_on(vault):
+    """Notes and sources in one list, as the connector's vault_search (sources on) orders them."""
+    cases = json.loads((FIX / "queries-with-sources.json").read_text(encoding="utf-8"))
+    assert len(cases) >= 6 and any(h["type"] == "source" for c in cases for h in c["hits"])
+    for c in cases:
+        got = [{"id": h["id"], "score": h["score"], "type": "source" if h["type"] == "source" else "note"}
+               for h in V.query(vault, c["query"], limit=100)]
+        assert got == c["hits"], c["query"]
+
+
+def test_a_source_row_prints_as_the_connector_prints_it(vault):
+    out = run(vault, "tender").stdout.splitlines()
+    assert out[-1] == "  1  notes/40_LIBRARY/Tender documents.md  [source, cited by 1 note(s)]"
+    assert "      cited by" not in "\n".join(out)                 # no title or summary line under a source
+
+
 def test_accented_and_nfd_queries_match(vault):
     nfc = unicodedata.normalize("NFC", "métré")
     nfd = unicodedata.normalize("NFD", "métré")

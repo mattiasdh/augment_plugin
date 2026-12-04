@@ -1,0 +1,187 @@
+[
+ {
+  "query": "tender",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/bill-of-quantities-layout.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-contractor.md",
+    "score": 1,
+    "type": "note"
+   },
+   {
+    "id": "notes/40_LIBRARY/Tender documents.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ },
+ {
+  "query": "takeoff volumes",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/area-versus-volume.md",
+    "score": 6,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 6,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/concept/takeoff-software-notes.md",
+    "score": 4,
+    "type": "note"
+   },
+   {
+    "id": "notes/40_LIBRARY/Takeoff basics.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ },
+ {
+  "query": "demo hall",
+  "hits": [
+   {
+    "id": "augment_wiki/entity/demo-hall-contractor.md",
+    "score": 6,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/entity/demo-hall-renovation.md",
+    "score": 6,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/concept/material-reuse-channels.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Brief.md",
+    "score": 1,
+    "type": "source"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Contract.md",
+    "score": 1,
+    "type": "source"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Programme.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ },
+ {
+  "query": "library note",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/takeoff-software-notes.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "notes/40_LIBRARY/Insurance.md",
+    "score": 2,
+    "type": "source"
+   },
+   {
+    "id": "notes/40_LIBRARY/Takeoff basics.md",
+    "score": 2,
+    "type": "source"
+   },
+   {
+    "id": "notes/40_LIBRARY/Tender documents.md",
+    "score": 2,
+    "type": "source"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Brief.md",
+    "score": 1,
+    "type": "source"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Contract.md",
+    "score": 1,
+    "type": "source"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Programme.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ },
+ {
+  "query": "999 programme",
+  "hits": [
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Programme.md",
+    "score": 2,
+    "type": "source"
+   },
+   {
+    "id": "augment_wiki/theme/maitrise-d-ouvrage.md",
+    "score": 1,
+    "type": "note"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Brief.md",
+    "score": 1,
+    "type": "source"
+   },
+   {
+    "id": "notes/10_PROJECTS/999 Demo/Contract.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ },
+ {
+  "query": "insurance warranty",
+  "hits": [
+   {
+    "id": "augment_wiki/tension/reuse-versus-warranty.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "notes/40_LIBRARY/Insurance.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ },
+ {
+  "query": "takeoff",
+  "hits": [
+   {
+    "id": "augment_wiki/concept/area-versus-volume.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/concept/quantity-takeoff-method.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "augment_wiki/concept/takeoff-software-notes.md",
+    "score": 3,
+    "type": "note"
+   },
+   {
+    "id": "notes/40_LIBRARY/Takeoff basics.md",
+    "score": 1,
+    "type": "source"
+   }
+  ]
+ }
+]
