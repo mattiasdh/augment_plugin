@@ -181,6 +181,57 @@ def test_older_tick_does_not_run_when_the_newer_is_blank(tmp_vault):
     assert calls(tmp_vault) == [["--approved"]]
 
 
+def test_unknown_newest_mark_suppresses_older_ticks(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "x")])
+    briefing(tmp_vault, TUE, [tick(item, 1, "?")])                                                 # the latest word is unreadable
+    r = apply(tmp_vault)
+    assert statuses(r) == ["SKIPPED", "SKIPPED"] and calls(tmp_vault) == []
+    assert f"(briefing {TUE})" in r.stdout and f"(briefing {MON})" in r.stdout and "newer briefing" in r.stdout
+    assert item in queue_text(tmp_vault)                                                           # still open
+    # once the newest briefing is readable again, it decides
+    briefing(tmp_vault, WED, [tick(item, 1, "x")])
+    assert "APPLIED" in apply(tmp_vault).stdout and calls(tmp_vault) == [["--approved"]]
+
+
+def test_unclear_newest_mark_suppresses_older_ticks(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "x")])
+    briefing(tmp_vault, TUE, [tick(item, 1, "x"), tick(item, 1, "-")])                             # two marks, one item
+    r = apply(tmp_vault)
+    assert statuses(r) == ["SKIPPED", "SKIPPED"] and calls(tmp_vault) == []
+    assert "two different marks" in r.stdout and "newer briefing" in r.stdout
+
+
+def test_unknown_mark_in_an_older_briefing_does_not_block_the_newer_tick(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, "?")])
+    briefing(tmp_vault, TUE, [tick(item, 1, "x")])
+    r = apply(tmp_vault)
+    assert sorted(statuses(r)) == ["APPLIED", "SKIPPED"] and calls(tmp_vault) == [["--approved"]]
+
+
+def test_indented_sub_bullets_are_never_ticks(tmp_vault):
+    ticks = load("_ticks")
+    text = "## Your three\n- [ ] CV-261204-1 r1 · l\n  - [x] CV-261204-1 r1 · a sub-bullet\n\t- [x] CV-261204-2 r1 · tabbed\n"
+    assert [(t["id"], t["mark"]) for t in ticks.parse(text)] == [("CV-261204-1", " ")]
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [tick(item, 1, " "), "  " + tick(item, 1, "x")])
+    r = apply(tmp_vault)
+    assert r.stdout == "" and calls(tmp_vault) == [] and item in queue_text(tmp_vault)
+
+
+def test_a_boxed_sweep_only_line_is_skipped(tmp_vault):
+    item = add(tmp_vault)
+    briefing(tmp_vault, MON, [f"- [x] {item} r1 · needs a conversation · recommend hold: x · answer in a sweep"])
+    r = apply(tmp_vault)
+    assert statuses(r) == ["SKIPPED"] and "answer in a sweep" in r.stdout and calls(tmp_vault) == []
+    assert item in queue_text(tmp_vault)
+    # a plain sweep line (no box) was never a tick
+    briefing(tmp_vault, TUE, [f"- {item} r1 · needs a conversation · recommend hold: x · answer in a sweep"])
+    assert statuses(apply(tmp_vault)) == ["SKIPPED"]
+
+
 def test_tick_on_item_settled_in_sweep_reports_settled(tmp_vault):
     item = add(tmp_vault)
     briefing(tmp_vault, MON, [tick(item, 1, "x")])

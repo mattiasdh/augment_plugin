@@ -14,8 +14,8 @@ mark is the owner's: `[x]` approve, `[-]` reject, `[>]` hold, `[ ]` nothing. An 
 approval needs a conversation has no box and ends `· answer in a sweep`; it can only be
 answered in a sweep. `<rev>` is the revision of the item the line showed: a tick applies
 only if the item is still at that revision. Only lines of this shape inside this section
-read as ticks; the owner's other words (a note after a line, a sub-bullet, prose, a
-checkbox in another section) are ignored.
+read as ticks, and only at the left margin; the owner's other words (a note after a line,
+an indented sub-bullet, prose, a checkbox in another section) are ignored.
 """
 import os
 import re
@@ -31,7 +31,7 @@ SEP = " · "
 MARKS = {"x": "approve", "X": "approve", "-": "reject", ">": "hold", " ": None}
 
 _ID = "(" + ledger.QUEUE_ID_RE.pattern + ")"
-_BULLET = re.compile(r"^[ \t]*[-*+][ \t]+(.*?)[ \t]*$")
+_BULLET = re.compile(r"^[-*+][ \t]+(.*?)[ \t]*$")          # column 0 only: an indented sub-bullet is the owner's own note
 _TICK = re.compile(r"^\[(.)\][ \t]+" + _ID + r"[ \t]+r(\d+)\b[ \t]*(.*)$")
 _PLAIN = re.compile(r"^" + _ID + r"[ \t]+r(\d+)\b[ \t]*(.*)$")
 

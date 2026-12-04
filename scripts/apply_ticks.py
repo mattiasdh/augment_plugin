@@ -24,7 +24,10 @@ printed per tick that needed a decision, `<STATUS> <id> r<rev> (briefing <date>)
     SUPERSEDED      an older briefing's tick on an item a more recent briefing ticks differently:
                     the most recent briefing's tick wins; printed while the winner is not yet applied
     SKIPPED         not applied, with the reason (an unknown mark, an item no longer in the queue,
-                    two different marks on one item in one briefing)
+                    two different marks on one item in one briefing, a mark on a line that ends
+                    "answer in a sweep"; and an older briefing's tick on an item whose newest briefing
+                    marks it with an unknown mark or two different ones: the newest word is not
+                    readable, so no older one is applied in its place)
     FAILED          the answer's commands failed (the item stays as it was; the failure is recorded on it)
     FAILED-EARLIER  a failure for this (date, revision) is already recorded on the item: not re-run,
                     so a broken command is not retried every night; answer it in a sweep
@@ -72,8 +75,10 @@ def collect(root, today, days):
     """The ticks of the briefings in the window: (ticks, unknown marks).
 
     A tick is {date, id, rev, verdict}; each (date, id, rev) once. Two different marks on one
-    item in one briefing cancel into `unclear`. An unknown mark (`[?]`) is reported, not applied."""
-    ticks, unknown, unclear = {}, [], set()
+    item in one briefing cancel into `unclear`. An unknown mark (`[?]`) is reported, not applied,
+    and so is a mark on a line that ends "answer in a sweep" (`sweep_only`: that item is only
+    answered in a sweep)."""
+    ticks, unknown, unclear, sweep_only = {}, [], set(), []
     lo = today - datetime.timedelta(days=days)
     for rel in dated(root):
         day = briefing_day(rel)
@@ -87,11 +92,14 @@ def collect(root, today, days):
                 continue
             if t["verdict"] is None:
                 continue
+            if t["rest"].endswith(_ticks.SWEEP):
+                sweep_only.append({"date": day, "id": t["id"], "rev": t["rev"], "mark": t["mark"]})
+                continue
             key = (day, t["id"], t["rev"])
             if key in ticks and ticks[key]["verdict"] != t["verdict"]:
                 unclear.add(key)
             ticks[key] = {"date": day, "id": t["id"], "rev": t["rev"], "verdict": t["verdict"]}
-    return [t for k, t in ticks.items() if k not in unclear], unknown, sorted(unclear)
+    return [t for k, t in ticks.items() if k not in unclear], unknown, sorted(unclear), sweep_only
 
 
 def find_item(vault, item_id):
@@ -161,7 +169,7 @@ def decide(vault, tick, dry_run=False):
 
 def apply_all(vault, today, days, dry_run=False):
     """Every decision, as dicts of status, id, rev, date, verdict, message, in the order they were made."""
-    ticks, unknown, unclear = collect(vault, today, days)
+    ticks, unknown, unclear, sweep_only = collect(vault, today, days)
     out = []
 
     def say(status, t, message):
@@ -172,11 +180,26 @@ def apply_all(vault, today, days, dry_run=False):
         say("SKIPPED", u, f"unrecognised mark [{u['mark']}]; use [x], [-] or [>]")
     for d, item_id, rev in unclear:
         say("SKIPPED", {"id": item_id, "rev": rev, "date": d}, "two different marks on this item in one briefing")
+    for u in sweep_only:
+        say("SKIPPED", u, f"[{u['mark']}] on a line that ends \"{_ticks.SWEEP}\": this item is answered in a sweep")
+    unreadable = {}                                  # item -> its newest briefing with a mark nobody can read
+    for u in unknown:
+        unreadable[u["id"]] = max(u["date"], unreadable.get(u["id"], u["date"]))
+    for d, item_id, _ in unclear:
+        unreadable[item_id] = max(d, unreadable.get(item_id, d))
     by_item = {}
     for t in ticks:
         by_item.setdefault(t["id"], []).append(t)
     for item_id in sorted(by_item):
         group = sorted(by_item[item_id], key=lambda t: t["date"], reverse=True)
+        if item_id in unreadable and unreadable[item_id] > group[0]["date"]:
+            # The newest briefing's word on this item cannot be read: an older tick is not applied in its place.
+            item = find_item(vault, item_id)
+            for t in group:
+                if item is None or not reflected(item, t):
+                    say("SKIPPED", t, f"{t['verdict']} here, but the newer briefing {unreadable[item_id].isoformat()} "
+                                      f"marks this item unreadably; answer it in a sweep or tick it again")
+            continue
         win, older = group[0], group[1:]
         before = find_item(vault, item_id)
         winner_open = before is None or not reflected(before, win)       # not applied before this run
