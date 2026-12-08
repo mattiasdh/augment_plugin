@@ -18,8 +18,10 @@ A confirmed pair:
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/promote_record.py" <vault> link --item <item> --aa-path <aa path> \
-  --blob "$(git -C <clone> rev-parse "origin/main:<aa path>")"
+  [--key '<key>'] --blob "$(git -C <clone> rev-parse "origin/main:<aa path>")"
 ```
+
+A proposal whose reason is "origin names it" is a card promoted before but unrecorded in this vault; a decision card's proposal carries its `key`, passed quoted.
 
 A `linked` record has no `item_hash`: nothing has been promoted from augment yet. Its `aa_blob` is the current aa card, so a later colleague edit still reads as aa-changed.
 

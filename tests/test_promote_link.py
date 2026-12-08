@@ -119,3 +119,26 @@ def test_cli_json_and_text(world):
     assert r.returncode == 0 and "spans.md" in r.stdout
     r = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and "promote_link" in r.stdout
+
+
+def test_card_with_origin_but_no_record_is_paired_with_its_origin_only(world):
+    v, aa = world
+    put(aa, "aa_memory/safety/orphan.md",
+        {"title": "Fire door rating", "summary": "fire door rating", "keywords": "[fire, door]",
+         "origin": "augment augment_wiki/concept/fire-doors.md @ 0a1b2c3d"})
+    out = [o for o in pl.propose_links(str(v), str(aa)) if o["aa_path"] == "aa_memory/safety/orphan.md"]
+    assert [o["item"] for o in out] == ["augment_wiki/concept/fire-doors.md"]
+    assert "origin" in out[0]["reason"]
+
+
+def test_decision_card_origin_names_its_decision_key(world):
+    v, aa = world
+    put(v, "augment_wiki/entity/p1.md", {"type": '"[[entity]]"'},
+        "# P1\n\n## Decisions\n- 2026-10-27, tooling: the export is limited to the envelope. [[2026-10-27 Meeting]]\n")
+    import promote_hash
+    key = promote_hash.decision_lines(str(v / "augment_wiki/entity/p1.md"))[0]["key"]
+    put(aa, "aa_memory/10_projects/P1_X/decisions/2026-10-27_export.md",
+        {"title": "P1 export", "summary": "s", "keywords": "[k]",
+         "origin": f"augment augment_wiki/entity/p1.md @ {key.rsplit('|', 1)[1]}"})
+    out = [o for o in pl.propose_links(str(v), str(aa)) if "/decisions/" in o["aa_path"]]
+    assert out and out[0]["key"] == key

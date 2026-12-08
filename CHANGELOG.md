@@ -2,6 +2,18 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-08
+
+### Changed
+
+**A promoted card is written in its source's language.** The aa card takes the language of the source the promoted item rests on: a French meeting note gives a French card, mdh's own position written in English an English one. The language is no longer asked per promotion.
+
+### Fixed
+
+**Merge state and descriptions in a cloud session.** There the GitLab API answers 404 for the private aa project, since the proxy adds credentials to git only. When `promote_status.py` reports GitLab unreachable, the skill reads each open merge request's state through the GitLab connector, and it sets descriptions through the connector, never through push options, which cannot carry line breaks.
+
+**A card promoted but unrecorded in this vault is found again.** `promote_link.py` now pairs an aa card that carries `origin` but has no promotion record with the item its `origin` names, and only that item; a decision card's proposal carries its decision key. The rehearsal of 2026-12-04 left one such card in aa.
+
 ## v2026-12-04 Rev. B
 
 ### New

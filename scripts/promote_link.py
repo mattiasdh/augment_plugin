@@ -3,8 +3,11 @@
 
 Reads aa cards under `aa_memory/<domain>/**.md` in a local aa clone (not `INDEX.md`, not a
 document folder whose `INDEX.md` has `source:`, not `prose-*` cards, not a card that already
-has an `origin` key or a promotion record in the ledger) and pairs each with augment items:
+has a promotion record in the ledger) and pairs each with augment items:
 
+  0. origin: a card that carries `origin` but has no record in this vault (promoted from
+     another clone of the vault, or its record was lost) is paired with each item its
+     `origin` names that exists in the vault, and with nothing else. These rank first.
   1. basis: a `basis` that names the vault, `aa+ vault note "<title>", <date>` (the wiki note
      of that title or alias) or `aa+ vault memory cards on <topic>, <dates>` (the memory cards
      that match the topic). These rank first.
@@ -13,7 +16,7 @@ has an `origin` key or a promotion record in the ledger) and pairs each with aug
      else a token-overlap fallback.
 
 At most 3 items per aa card; a pair is never proposed twice. The output is a ranked list
-of {aa_path, item, reason, score}; `promote_record.py link` is what records an accepted pair.
+of {aa_path, item, reason, score} (plus `key` for a decision card paired through its origin); `promote_record.py link` is what records an accepted pair.
 
     python3 promote_link.py <vault> --aa <aa-clone> [--json]
 
@@ -27,6 +30,7 @@ import _memory as M
 import ledger
 from _gen_util import split_note
 import memory_search
+import promote_hash
 
 PER_CARD = 3
 MIN_SHARED = 2
@@ -60,8 +64,6 @@ def aa_cards(aa):
         if in_doc:
             continue
         fm, _ = _read(p)
-        if fm.get("origin"):
-            continue
         out.append((os.path.relpath(p, aa).replace(os.sep, "/"), fm))
     return out
 
@@ -118,6 +120,19 @@ def propose_links(vault, aa_clone):
         if aa_path in has_record:
             continue
         mine = []
+        if fm.get("origin"):
+            for item, h in re.findall(r"augment\s+(\S+)\s+@\s+([0-9a-f]{8})", str(fm["origin"])):
+                if not os.path.isfile(os.path.join(vault, item)):
+                    continue
+                add(aa_path, item, "origin names it; no promotion record in this vault", 100.0, True, mine)
+                if "/decisions/" in aa_path and mine and mine[-1][1]["item"] == item:
+                    # a decision card: name the decision line whose text hash the origin carries
+                    keys = [d["key"] for d in promote_hash.decision_lines(os.path.join(vault, item))
+                            if d["key"].endswith("|" + h)]
+                    if len(keys) == 1:
+                        mine[-1][1]["key"] = keys[0]
+            props.extend(mine)
+            continue
         basis = str(fm.get("basis") or "")
         for m in _NOTE.finditer(basis):
             want = M.fold(m.group(1)).strip()
