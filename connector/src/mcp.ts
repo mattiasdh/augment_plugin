@@ -7,6 +7,7 @@ import type { Repo } from "./github";
 import { Memory, Refused, TYPES, settingsFrom } from "./memory";
 import * as vault from "./vault";
 import * as w from "./write";
+import * as briefing from "./briefing";
 import * as usage from "./usage";
 import * as skillmem from "./skillmem";
 import * as record from "./record";
@@ -257,6 +258,15 @@ export const TOOLS: Tool[] = [
       kind: { type: "string", enum: ["ai", "note"], description: "ai: Claude's observation (default). note: the person's own words." },
       heading: str("Optional: the exact section heading line (e.g. '## Budget') to comment at; default after the title.") } },
     async run(a, ctx) { return w.sourceCallout(ctx.repo, { path: String(a.path ?? ""), text: String(a.text ?? ""), kind: s(a.kind), heading: s(a.heading) }, ctx.now(), ctx.by); },
+  },
+  {
+    name: "briefing_tick",
+    description: "Tick one line of Your three in a dated morning briefing, as the owner would in Obsidian: approve, reject, hold or clear. Only the box of that line changes; the line must carry the id and revision the page showed.",
+    inputSchema: { type: "object", required: ["date", "id", "rev", "mark"], properties: {
+      date: str("The briefing's date, YYYY-MM-DD or YYYYMMDD."), id: str("The queue id on the line, e.g. Q-261206-2."),
+      rev: { type: "integer", description: "The revision the page showed (the r<rev> on the line)." },
+      mark: { type: "string", enum: ["approve", "reject", "hold", "clear"], description: "approve [x], reject [-], hold [>], clear [ ]." } } },
+    async run(a, ctx) { return briefing.tick(ctx.repo, { date: String(a.date ?? ""), id: String(a.id ?? ""), rev: Number(a.rev), mark: String(a.mark ?? "") }, ctx.by); },
   },
   {
     name: "append_history",

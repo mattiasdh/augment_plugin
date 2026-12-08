@@ -73,7 +73,7 @@ function mdPath(path: string): string {
 }
 
 /** One commit against the head read first; a moved head is retried once, from a fresh read. */
-async function commitFresh(repo: Repo, message: string, build: () => Promise<Change[]>): Promise<void> {
+export async function commitFresh(repo: Repo, message: string, build: () => Promise<Change[]>): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const head = (await repo.head()).oid;
     const changes = await build();
@@ -135,6 +135,7 @@ export async function write(repo: Repo, a: { path: string; content: string; chan
   if (where === "session") throw new Refused("augment_sessions/ is written through record_write only");
   if (where === "closed") throw new Refused(`${p} ${why}`);
   if (where === "skill" && p.endsWith("/MEMORY.md")) throw new Refused(`${p} is a skill's memory: it is written through skill_memory_update only`);
+  if (p.startsWith("augment_wiki/view/briefings/")) throw new Refused(`${p} is a morning briefing, written by the nightly cycle; the owner's ticks in Your three go through briefing_tick`);
   const ref = referenceOf(p, config);
   if (ref && !a.changelog?.trim()) throw new Refused(`${p} is a skill's reference: an approved rule change carries its CHANGELOG line (changelog)`);
   let verb = "";
