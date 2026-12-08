@@ -60,3 +60,25 @@ def test_inline_script(tmp_vault):
         assert s in js
     assert "innerHTML" not in js
     assert "Tick here or in Obsidian" in js and "Tick them in Obsidian" in h
+
+
+def script(tmp_vault):
+    return re.search(r"<script>(.*?)</script>", render(tmp_vault), re.S).group(1)
+
+
+def test_send_guarded_and_keeps_text_typed_during_save(tmp_vault):
+    js = script(tmp_vault)
+    assert "send.disabled = sending ||" in js and "if (sending) return;" in js
+    assert "text.value === sent" in js
+
+
+def test_listeners_before_live_and_refresh_skips_fresh_ticks(tmp_vault):
+    js = script(tmp_vault)
+    assert js.index('send.addEventListener("click"') < js.index('classList.add("live")') < js.index('"vault_read"', js.index("const call"))
+    assert js.index('b.addEventListener("click"') < js.index('classList.add("live")')
+    assert "!li.dataset.tickedSinceLoad" in js and 'li.dataset.tickedSinceLoad = "1"' in js
+    assert "\t" not in js and "\x08" not in js and r"[ \t]+r(\d+)\b" in js
+
+
+def test_final_after_stop_does_not_say_listening(tmp_vault):
+    assert 'update(); if (listening) say(' in script(tmp_vault)

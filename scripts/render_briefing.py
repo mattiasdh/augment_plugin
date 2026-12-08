@@ -273,7 +273,7 @@ SCRIPT = r"""
     d.onFinal(({text: t}) => {
       if (!t) return;
       text.value = (text.value && !/\s$/.test(text.value) ? text.value + " " : text.value) + t;
-      update(); say("Listening\u2026");
+      update(); if (listening) say("Listening\u2026");
     });
     d.onState(({state, reason}) => {
       if (state === "listening") { listening = true; mic.textContent = "stop"; mic.setAttribute("aria-pressed", "true"); }
@@ -304,28 +304,14 @@ SCRIPT = r"""
     });
   });
 
-  function update() { send.disabled = !text.value.trim(); }
+  let sending = false;
+  function update() { send.disabled = sending || !text.value.trim(); }
   text.addEventListener("input", update);
 
   let mcp = null;
   try { mcp = await claude.use("mcp"); } catch (e) { mcp = null; }
   if (!mcp) return;                                   // no connector: the page stays read-only
   const call = (tool, input) => mcp.callTool(meta.server, tool, input);
-  document.body.classList.add("live");
-  const where = document.getElementById("three-where");
-  if (where) where.textContent = "Tick here or in Obsidian, or answer in a sweep.";
-
-  // The note as it is now, so a tick made since render shows.
-  try {
-    const note = payloadText(await call("vault_read", {path: meta.path}));
-    for (const ln of note.split("\n")) {
-      const m = /^[-*+][ 	]+\[([^\]]*)\][ 	]+(\S+)[ 	]+r(\d+)/.exec(ln);
-      if (!m) continue;
-      const li = lines.find(l => l.dataset.id === m[2] && l.dataset.rev === m[3]);
-      if (li) setState(li, BOX[m[1]]);
-    }
-  } catch (e) { /* the render-time state stands */ }
-
   for (const li of lines) {
     const msg = li.querySelector(".tick-msg");
     const buttons = Array.from(li.querySelectorAll("button[data-mark]"));
@@ -334,6 +320,7 @@ SCRIPT = r"""
       msg.textContent = "";
       try {
         await call("briefing_tick", {date: li.dataset.date, id: li.dataset.id, rev: Number(li.dataset.rev), mark: b.dataset.mark});
+        li.dataset.tickedSinceLoad = "1";
         setState(li, b.dataset.mark);
       } catch (e) {
         msg.textContent = errMsg(e);
@@ -344,23 +331,41 @@ SCRIPT = r"""
   }
 
   send.addEventListener("click", async () => {
-    const body = text.value.trim();
+    if (sending) return;
+    const sent = text.value, body = sent.trim();
     if (!body) return;
     const now = new Date(), pad = (n) => String(n).padStart(2, "0");
     const stamp = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
     const day = meta.date.replace(/-/g, "");
-    send.disabled = true; say("Saving\u2026");
+    sending = true; update(); say("Saving\u2026");
     try {
       await call("capture_note", {
         title: "Briefing reaction " + stamp,
         body: body + "\n\nOn [[augment_wiki/view/briefings/briefing-" + day + "|the briefing of " + meta.heading + "]].",
         authorship: "person"});
-      text.value = ""; say("Saved to the inbox");
+      // keep whatever was typed or dictated during the save
+      text.value = text.value === sent ? "" : text.value.startsWith(sent) ? text.value.slice(sent.length).trimStart() : text.value;
+      say("Saved to the inbox");
     } catch (e) {
       say(errMsg(e));
     }
-    update();
+    sending = false; update();
   });
+  document.body.classList.add("live");
+  const where = document.getElementById("three-where");
+  if (where) where.textContent = "Tick here or in Obsidian, or answer in a sweep.";
+
+  // The note as it is now, so a tick made since render shows.
+  try {
+    const note = payloadText(await call("vault_read", {path: meta.path}));
+    for (const ln of note.split("\n")) {
+      const m = /^[-*+][ \t]+\[([^\]]*)\][ \t]+(\S+)[ \t]+r(\d+)\b/.exec(ln);
+      if (!m) continue;
+      const li = lines.find(l => l.dataset.id === m[2] && l.dataset.rev === m[3]);
+      if (li && !li.dataset.tickedSinceLoad) setState(li, BOX[m[1]]);
+    }
+  } catch (e) { /* the render-time state stands */ }
+
 })();
 """
 
