@@ -560,3 +560,12 @@ def test_publishing_loads_deferred_artifact_tools_before_giving_up():
         assert "ToolSearch" in text, rel
     phase = (DREAM / "references" / "phase-9-brief.md").read_text(encoding="utf-8")
     assert "failure" in phase.lower()
+
+
+def test_brief_declares_the_interactive_page():
+    """The interactive briefing page declares the connector tools it calls, and the connector surface names the tick tool."""
+    brief = (ROOT / "skills" / "brief" / "SKILL.md").read_text(encoding="utf-8")
+    for word in ("briefing_tick", "capture_note", "dictation", "declare_capabilities", "read_declaration"):
+        assert word in brief, word
+    assert "briefing_tick" in (ROOT / "rules" / "surfaces.md").read_text(encoding="utf-8")
+    assert len(brief.encode("utf-8")) < 7000

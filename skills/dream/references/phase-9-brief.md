@@ -10,7 +10,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_briefing.py" <vault> --scheduled
 
 and read the first line of its output. A first line starting `SKIP` (`briefing.enabled` is false in `config.yaml`, or a day `briefing.days` does not list; by default mon to fri are the briefing days, and a holiday or closure does not skip the briefing) or `already written` (this morning's file exists and is never overwritten) means no briefing tonight: make no calendar call, record `calendar=skipped` on the marker, and put one line in the report. Any other output is the facts, and the check has written nothing.
 
-Otherwise the `brief` skill runs end to end, its gather step with `--scheduled` and `--calendar`: its facts read the day the cycle has just closed, its note is written to `augment_wiki/view/briefings/briefing-YYYYMMDD.md`, the index `augment_wiki/view/briefing.md` is regenerated, both ride this run's push, and its page is published where the session can publish. A briefing that fails is a line in the report, never a reason to hold the push.
+Otherwise the `brief` skill runs end to end, its gather step with `--scheduled` and `--calendar`: its facts read the day the cycle has just closed, its note is written to `augment_wiki/view/briefings/briefing-YYYYMMDD.md`, the index `augment_wiki/view/briefing.md` is regenerated, both ride this run's push, and its page is published where the session can publish, as the interactive page the `brief` skill declares (`declare_capabilities` before the first publish; `read_declaration` after). A briefing that fails is a line in the report, never a reason to hold the push.
 
 ## The calendar call is the conductor's
 

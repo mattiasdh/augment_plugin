@@ -123,7 +123,7 @@ Each step a skill names, done through the connector:
 | Record usage (which notes were opened, cited, applied) | Opens recorded by `vault_read` and `memory_get` themselves; citations and applied cards through `usage_cite` |
 | Read or rewrite a skill's own memory (`<skills root>/<skill>/MEMORY.md`) | `skill_memory_get`; `skill_memory_update` |
 | Save, read or find a session record (`augment_sessions/`) | `record_write`, `record_get`, `record_search`, never `vault_write` into `augment_sessions/` |
-| The morning briefing | Not available (scripts); read the last one with `vault_read augment_wiki/view/briefing.md` |
+| The morning briefing | Not available (scripts); read the last one with `vault_read augment_wiki/view/briefing.md`. The published page ticks a line of Your three through `briefing_tick`, which writes one box per call in a dated briefing only (`vault_write` and `vault_edit` refuse briefings) |
 | Search memory, load it at the start of a conversation | `memory_search`; `activate` |
 
 **The connector refuses these in code**, as Tier 2 must by rule:
