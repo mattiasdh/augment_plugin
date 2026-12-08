@@ -42,7 +42,7 @@ export function setMark(text: string, id: string, rev: number, mark: string): st
   let inside = false, seen = false;
   const hits: number[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const ln = lines[i];
+    const ln = lines[i].replace(/\r$/, "");  // a CRLF note: match without the \r, keep it in the file
     if (inside) {
       if (ln.startsWith("## ") || ln.trim() === "---") break;
       const b = BULLET.exec(ln);
@@ -56,7 +56,7 @@ export function setMark(text: string, id: string, rev: number, mark: string): st
   if (!hits.length) throw new Refused(`${id} is not in Your three`);
   if (hits.length > 1) throw new Refused(`${id} is on ${hits.length} lines of Your three; tick it in Obsidian`);
   const i = hits[0];
-  const body = BULLET.exec(lines[i])![1].trim();
+  const body = BULLET.exec(lines[i].replace(/\r$/, ""))![1].trim();
   const t = TICK.exec(body);
   if (!t) {
     const p = PLAIN.exec(body)!;
@@ -82,11 +82,14 @@ export async function tick(repo: Repo, a: { date: string; id: string; rev: numbe
   const path = `augment_wiki/view/briefings/briefing-${ymd}.md`;
   if (!BRIEFING_PATH.test(path)) throw new Refused(`${path} is not a briefing`);
   const id = String(a.id ?? "").trim(), rev = Number(a.rev), mark = String(a.mark ?? "");
+  let same = false;
   await commitFresh(repo, `TICK: ${id} r${rev} ${mark} in briefing-${ymd}\n\nAssisted-by: ${by}`, async () => {
     const cur = await repo.readExact(path);
     if (!cur) throw new Refused(`no briefing for ${String(a.date).trim()}`);
     const out = setMark(cur.text, id, rev, mark);
-    return out === cur.text ? [] : [{ path, text: out }];
+    same = out === cur.text;
+    return same ? [] : [{ path, text: out }];
   });
+  if (same) return `already ${mark}: ${id} r${rev} in ${path}`;
   return `ticked ${id} r${rev} ${mark} in ${path}`;
 }

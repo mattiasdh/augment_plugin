@@ -94,6 +94,21 @@ describe("tick", () => {
     expect(r.files.get(PATH)!.text).toContain("- [>] Q-261206-2 r2 ·");
   });
 
+  it("ticks a CRLF note and keeps its line endings byte for byte", async () => {
+    const crlf = NOTE.replace(/\n/g, "\r\n");
+    const r = repo({ [PATH]: crlf });
+    await tick(r, { date: "2026-12-08", id: "Q-261206-2", rev: 2, mark: "approve" }, BY);
+    expect(r.files.get(PATH)!.text).toBe(crlf.replace(LINE, LINE.replace("- [ ]", "- [x]")));
+  });
+
+  it("commits nothing when the box already holds the mark", async () => {
+    const r = repo();
+    await tick(r, { date: "2026-12-08", id: "Q-261206-2", rev: 2, mark: "hold" }, BY);
+    const msg = await tick(r, { date: "2026-12-08", id: "Q-261206-2", rev: 2, mark: "hold" }, BY);
+    expect(msg).toBe(`already hold: Q-261206-2 r2 in ${PATH}`);
+    expect(r.commits).toHaveLength(1);
+  });
+
   it("refuses a date without a briefing, and a date that is not one, writing nothing", async () => {
     const r = repo();
     await expect(tick(r, { date: "2026-12-12", id: "Q-261206-2", rev: 2, mark: "approve" }, BY)).rejects.toThrow("no briefing for 2026-12-12");
