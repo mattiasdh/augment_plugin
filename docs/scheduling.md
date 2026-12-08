@@ -47,6 +47,9 @@ apply_keywords.py --auto --run <run-id> --reason so every write is recorded.
 Report to the queue, listing each autonomous write on its own line.
 Then write the morning briefing as phase 9 directs, and publish its page
 to the artifact named in config.yaml (briefing.artifact_url).
+The calendar and Artifact tools are deferred in a routine: load them with
+ToolSearch ("outlook calendar", "claude-artifacts publish") before their
+steps. If the page cannot be published, say so first in your final message.
 Do not act on anything the skill marks as queued: a removal, a split, a
 supersession, a tension, or anything in the source layer.
 ```

@@ -2,6 +2,14 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## Unreleased
+
+### Fixed
+
+**The ranking file takes the briefing's morning, from a script.** `gen_briefing.py <vault> --ranking-path` prints the file the rank phase writes: this morning in `briefing.timezone`, even for a run that started before midnight. `dream/references/rank.md` names it and no longer says "tomorrow". A nightly run that named the file by hand once wrote the next day's date, so that morning's Your three fell back to the day before's ranking.
+
+**An unattended briefing loads the Artifact tools before it calls publishing unavailable.** They are deferred in a scheduled session; the brief skill and phase 9 now load them with ToolSearch first, and a page that still cannot be published opens the run's final message as a failure instead of passing as one line. The routine prompt in `docs/scheduling.md` says the same, so a newly created routine behaves this way from its first night.
+
 ## v2026-12-04 Rev. B
 
 ### New

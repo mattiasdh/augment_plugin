@@ -430,6 +430,12 @@ def queue_items(root):
 _RANKING = re.compile(r"ranking-(\d{8})\.json$")
 
 
+def ranking_path(now):
+    """The ranking file the nightly rank phase writes: the morning the briefing phase runs on, which is `now`'s own day
+    in `briefing.timezone` (a run at 03:00 writes today's, never tomorrow's), vault-relative."""
+    return f"{DATED}/ranking-{now:%Y%m%d}.json"
+
+
 def newest_ranking_path(root, morning):
     """The newest `ranking-YYYYMMDD.json` dated on or before the morning, vault-relative; None when there is none.
     A quiet night skips the ranking phase and writes no file of its own, so the briefing reads the last one;
@@ -573,6 +579,8 @@ def main():
                     help="the nightly run: print SKIP and stop on a day briefing.days does not list (mon to fri by default; holidays do not skip)")
     ap.add_argument("--calendar", help="how the calendar lookup went: ok, not-attached, expired or error[:<class>]; "
                     "recorded in the facts, absent = unknown")
+    ap.add_argument("--ranking-path", action="store_true",
+                    help="print the path the rank phase writes its ranking to (this morning in briefing.timezone) and stop")
     a = ap.parse_args()
     if a.calendar is not None and calendar_status(a.calendar) is None:
         ap.error("--calendar takes ok, not-attached, expired or error[:<class>] with a class of 1 to 40 characters "
@@ -585,6 +593,9 @@ def main():
     b = cfg.get("briefing") or {}
     tz0, _ = tzinfo(cfg)
     now = datetime.datetime.now(tz0)
+    if a.ranking_path:
+        print(ranking_path(now))
+        return
     if a.scheduled:
         if b.get("enabled") is False:
             print("SKIP: briefing.enabled is false in config.yaml")

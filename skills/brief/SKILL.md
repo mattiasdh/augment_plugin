@@ -49,7 +49,7 @@ Read `references/note.md` for the front matter, the sections in their order and 
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/render_briefing.py" <vault>
 ```
 
-It lays the newest dated briefing out as one HTML page in the morning skill's style, with links to the seven before it, prints its path, and rewrites `augment_wiki/view/briefing.md` as the index of every briefing. Publish that file with the Artifact tool: to `briefing.artifact_url` from `config.yaml` when it is set (an update, so the link never changes), else as a new artifact, and then tell the person the link and that it belongs in `config.yaml` as `briefing.artifact_url`. Where publishing is not available (no Artifact tool in this session, or a refusal), the note stands alone: say so in one line and stop there; the next interactive `/augment:brief` publishes it.
+It lays the newest dated briefing out as one HTML page in the morning skill's style, with links to the seven before it, prints its path, and rewrites `augment_wiki/view/briefing.md` as the index of every briefing. Publish that file with the Artifact tool: to `briefing.artifact_url` from `config.yaml` when it is set (an update, so the link never changes), else as a new artifact, and then tell the person the link and that it belongs in `config.yaml` as `briefing.artifact_url`. The Artifact tools are often deferred: when none is listed, load them with ToolSearch ("claude-artifacts publish") first. Only if that finds none, or the publish is refused, is publishing unavailable: the note stands alone; say so in one line with the reason and stop; the next interactive `/augment:brief` publishes it. Unattended, that is a failure (phase 9).
 
 ## 6. Commit
 
