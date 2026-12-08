@@ -36,7 +36,7 @@ function isSweepOnly(rest: string): boolean {
 /** The note with the box of `id`'s line in Your three set to `mark`; refuses anything else. */
 export function setMark(text: string, id: string, rev: number, mark: string): string {
   if (!ID_ONLY.test(id)) throw new Refused(`${id} is not a queue id`);
-  if (!(mark in BOX)) throw new Refused(`mark must be approve, reject, hold or clear, not ${mark}`);
+  if (!Object.hasOwn(BOX, mark)) throw new Refused(`mark must be approve, reject, hold or clear, not ${mark}`);
   if (!Number.isInteger(rev) || rev < 0) throw new Refused(`rev must be a whole number, not ${rev}`);
   const lines = text.split("\n");
   let inside = false, seen = false;

@@ -71,6 +71,7 @@ describe("setMark", () => {
     expect(() => setMark(NOTE, "CV-261204-1", 1, "approve")).toThrow(/answer in a sweep/);
     expect(() => setMark(NOTE, "Q-261207-1", 1, "approve")).toThrow(/not in Your three/);
     expect(() => setMark(NOTE, "Q-261206-2", 2, "maybe")).toThrow(/mark/);
+    for (const bad of ["toString", "__proto__", "constructor"]) expect(() => setMark(NOTE, "Q-261206-2", 2, bad)).toThrow(/mark must be/);
     expect(() => setMark(NOTE, "nonsense", 2, "approve")).toThrow(/id/);
   });
 

@@ -82,3 +82,38 @@ def test_listeners_before_live_and_refresh_skips_fresh_ticks(tmp_vault):
 
 def test_final_after_stop_does_not_say_listening(tmp_vault):
     assert 'update(); if (listening) say(' in script(tmp_vault)
+
+
+def node_fn(js, name):
+    """One helper function of the page script, by name, as standalone source."""
+    return re.search(r"  function %s\(.*?\n  \}\n" % name, js, re.S).group(0)
+
+
+def run_node(src):
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    return subprocess.run(["node", "-e", src], capture_output=True, text=True, check=True).stdout
+
+
+def test_refresh_reads_ticks_only_inside_your_three(tmp_vault):
+    js = script(tmp_vault)
+    note = ("# Briefing\n- [x] Q-261206-2 r2 · above\n## Your three\n- [>] Q-261206-2 r2 · in\n"
+            "  - [x] Q-261206-3 r1 · indented\n---\n- [x] Q-261206-2 r2 · copied below\n## Other\n- [-] Q-261206-4 r1 · x\n")
+    out = run_node(node_fn(js, "threeTicks") + "console.log(JSON.stringify(threeTicks(%s)));" % json.dumps(note.replace("\n", "\r\n")))
+    assert json.loads(out) == [[">", "Q-261206-2", "2"]]
+    assert "threeTicks(note)" in js
+
+
+def test_is_error_result_fails_like_a_rejection(tmp_vault):
+    js = script(tmp_vault)
+    src = node_fn(js, "payloadText") + node_fn(js, "checked") + """
+for (const r of [{isError: true, payload: {content: [{type: "text", text: "no briefing for x"}]}},
+                 {payload: {isError: true, content: [{type: "text", text: "stale"}]}}]) {
+  try { checked(r); console.log("passed"); } catch (e) { console.log(e.message); }
+}
+console.log(checked({payload: "ok"}) ? "ok" : "");"""
+    assert run_node(src).split("\n")[:3] == ["no briefing for x", "stale", "ok"]
+    assert "checked(await mcp.callTool(" in js

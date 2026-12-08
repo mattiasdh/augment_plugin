@@ -263,6 +263,25 @@ SCRIPT = r"""
     if (p && typeof p.text === "string") return p.text;
     return p == null ? "" : JSON.stringify(p);
   }
+  // A tool result flagged isError is a refusal, handled exactly as a rejected call.
+  function checked(r) {
+    if (r && (r.isError || (r.payload && r.payload.isError))) throw new Error(payloadText(r) || "the connector refused");
+    return r;
+  }
+  // The boxed lines of Your three only (to the next "## " heading or "---"), as _ticks.py and setMark read them.
+  function threeTicks(note) {
+    const out = [];
+    let inside = false;
+    for (const raw of note.split("\n")) {
+      const ln = raw.replace(/\r$/, "");
+      if (inside) {
+        if (ln.startsWith("## ") || ln.trim() === "---") break;
+        const m = /^[-*+][ \t]+\[([^\]]*)\][ \t]+(\S+)[ \t]+r(\d+)\b/.exec(ln);
+        if (m) out.push([m[1], m[2], m[3]]);
+      } else if (ln.trim() === "## Your three") inside = true;
+    }
+    return out;
+  }
 
   // Dictation is resolved at load, so start() runs synchronously inside the click.
   let dict = null, listening = false, micGone = false;
@@ -311,7 +330,7 @@ SCRIPT = r"""
   let mcp = null;
   try { mcp = await claude.use("mcp"); } catch (e) { mcp = null; }
   if (!mcp) return;                                   // no connector: the page stays read-only
-  const call = (tool, input) => mcp.callTool(meta.server, tool, input);
+  const call = async (tool, input) => checked(await mcp.callTool(meta.server, tool, input));
   for (const li of lines) {
     const msg = li.querySelector(".tick-msg");
     const buttons = Array.from(li.querySelectorAll("button[data-mark]"));
@@ -358,11 +377,9 @@ SCRIPT = r"""
   // The note as it is now, so a tick made since render shows.
   try {
     const note = payloadText(await call("vault_read", {path: meta.path}));
-    for (const ln of note.split("\n")) {
-      const m = /^[-*+][ \t]+\[([^\]]*)\][ \t]+(\S+)[ \t]+r(\d+)\b/.exec(ln);
-      if (!m) continue;
-      const li = lines.find(l => l.dataset.id === m[2] && l.dataset.rev === m[3]);
-      if (li && !li.dataset.tickedSinceLoad) setState(li, BOX[m[1]]);
+    for (const m of threeTicks(note)) {
+      const li = lines.find(l => l.dataset.id === m[1] && l.dataset.rev === m[2]);
+      if (li && !li.dataset.tickedSinceLoad) setState(li, BOX[m[0]]);
     }
   } catch (e) { /* the render-time state stands */ }
 
