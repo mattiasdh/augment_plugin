@@ -2,6 +2,12 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-09 Rev. A
+
+### Changed
+
+**The briefing page is always light, and a ticked line shows its answer.** The page drops dark mode for a warm pale-yellow ground. The tick buttons are coloured (approve green, reject red, hold amber), as are Send and dictate. On a ticked line the status label fills with the answer's colour and the buttons step back to coloured outlines, still clickable to change it. The reaction box sits above the footer of earlier briefings.
+
 ## v2026-12-09
 
 ### New

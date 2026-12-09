@@ -91,7 +91,10 @@ ul.prep { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; border-left: 2
 ul.prep strong { color: var(--ink); font-weight: 600; }
 ol.three > li > div { display: block; }
 .st { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin-right: 8px; border: 1px solid var(--hairline); border-radius: 3px; color: var(--ink-soft); white-space: nowrap; }
-.st-approve, .st-reject, .st-hold { color: var(--ink); border-color: var(--clay); }
+.st-approve, .st-reject, .st-hold { color: #fff; }
+.st-approve { background: var(--ok); border-color: var(--ok); }
+.st-reject { background: var(--no); border-color: var(--no); }
+.st-hold { background: var(--wait); border-color: var(--wait); }
 .acts-t, #reaction, .tick-msg { display: none; }
 body.live .acts-t { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
 body.live #reaction { display: block; }
@@ -102,6 +105,15 @@ button[data-mark="approve"] { color: #fff; background: var(--ok); border-color: 
 button[data-mark="reject"] { color: #fff; background: var(--no); border-color: var(--no); }
 button[data-mark="hold"] { color: #fff; background: var(--wait); border-color: var(--wait); }
 button[data-mark]:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+/* a ticked line: its buttons step back to coloured outlines, still clickable to change the answer */
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark] { background: transparent; }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="approve"] { color: var(--ok); }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="reject"] { color: var(--no); }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="hold"] { color: var(--wait); }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark]:hover:not(:disabled) { color: #fff; filter: none; }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="approve"]:hover:not(:disabled) { background: var(--ok); }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="reject"]:hover:not(:disabled) { background: var(--no); }
+li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="hold"]:hover:not(:disabled) { background: var(--wait); }
 #send { color: #fff; background: var(--clay); border-color: var(--clay); padding: 3px 14px; }
 #send:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 #mic { color: var(--clay); border-color: var(--clay); padding: 3px 12px; }
