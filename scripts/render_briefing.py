@@ -47,17 +47,13 @@ SUB = "\x1f"         # joins a list item to its sub-lines between parse and rend
 CSS = """
 /* Layout: two full-bleed bands meeting at a hairline; a calm top band (date, headline, project columns), lists below. */
 :root {
-  --bg: #FCFCFB; --wash: #F9F9F7; --ink: #2E2C27; --ink-soft: #6B6A63; --ink-grey: #A9A89D;
-  --hairline: #E4E3DC; --edge: #E1E1DF; --clay: #C6613F;
+  --bg: #FFFBEA; --wash: #FBF1CF; --ink: #2E2C27; --ink-soft: #6B6555; --ink-grey: #9C9580;
+  --hairline: #EADFB8; --edge: #E3D6A8; --clay: #C6613F;
+  --ok: #3F7D4E; --no: #B4443A; --wait: #B7832A;
+  color-scheme: light;
   --serif: "Fraunces", Georgia, "Times New Roman", serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #1C1B19; --wash: #22211E; --ink: #EDEBE4; --ink-soft: #ADABA1; --ink-grey: #6F6D65;
-  --hairline: #34322E; --edge: #3A3833; --clay: #E07A57; color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #1C1B19; --wash: #22211E; --ink: #EDEBE4; --ink-soft: #ADABA1; --ink-grey: #6F6D65;
-  --hairline: #34322E; --edge: #3A3833; --clay: #E07A57; color-scheme: dark }
 body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
 .band { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .band > div { max-width: 860px; margin: 0 auto; }
@@ -102,13 +98,21 @@ body.live #reaction { display: block; }
 .tick-msg:not(:empty) { display: block; color: var(--clay); font-size: 13px; margin-top: 4px; }
 button { font: inherit; font-size: 12px; color: var(--ink-soft); background: var(--bg); border: 1px solid var(--hairline); border-radius: 3px; padding: 1px 8px; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--clay); color: var(--ink); }
+button[data-mark="approve"] { color: #fff; background: var(--ok); border-color: var(--ok); }
+button[data-mark="reject"] { color: #fff; background: var(--no); border-color: var(--no); }
+button[data-mark="hold"] { color: #fff; background: var(--wait); border-color: var(--wait); }
+button[data-mark]:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+#send { color: #fff; background: var(--clay); border-color: var(--clay); padding: 3px 14px; }
+#send:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+#mic { color: var(--clay); border-color: var(--clay); padding: 3px 12px; }
+#mic[aria-pressed="true"] { color: #fff; background: var(--clay); }
 button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, textarea:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
 #reaction textarea { width: 100%; box-sizing: border-box; min-height: 90px; font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--edge); border-radius: 4px; padding: 8px; }
 #reaction .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 #reaction-status { color: var(--ink-soft); font-size: 13px; margin: 0; }
 .foot { margin-top: 12px; color: var(--ink-grey); font-size: 12px; }
-section + .foot { margin-top: 36px; }
+section + .foot, #reaction + .foot { margin-top: 36px; }
 @media (max-width: 640px) {
   h1 { font-size: 29px; }
   .acts { grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -480,13 +484,13 @@ def render(root, cfg, path, files):
         except ValueError:
             return str(v)
     w = f"{when(fm.get('window_since', ''))} to {when(fm.get('window_until', ''))}"
+    out.append(REACTION)                             # the reaction box sits above the footer
     out += [f'<p class="foot">{inline(t, vault)}</p>' for t in tail]
     out.append(f'<p class="foot">From the vault at {html.escape(str(fm.get("vault_commit", "")))}, covering {html.escape(w)}.</p>')
     earlier = [p for p in files if p != path][:EARLIER]
     if earlier:
         out.append('<p class="foot">Earlier briefings: ' + ", ".join(
             inline(f"[[{p[:-3]}|{heading(root, p)}]]", vault) for p in earlier) + ".</p>")
-    out.append(REACTION)
     out.append("</div></main>")
     meta = json.dumps({"date": date, "path": path, "server": SERVER, "heading": title}).replace("<", "\\u003c")
     out.append(f'<script type="application/json" id="briefing-meta">{meta}</script>')
