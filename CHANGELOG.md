@@ -2,6 +2,12 @@
 
 Dated releases. The semver field in `plugin.json` carries the same date as `year.month.day` so tooling can order it; the form below is the one used for the git tag. A second release on the same day adds a revision letter: `v2026-09-29 Rev. A` here, `2026.9.29-revA` in `plugin.json`.
 
+## v2026-12-09 Rev. B
+
+### New
+
+**For you items can be marked done from the briefing page.** `gen_briefing.py` gives every task, action candidate and line a `ref` (`<path>#<hash>` of the line as it reads undone), and the briefing ends each open For you item with `<!-- done: <ref> -->` (`brief/references/note.md`). The page shows a done button on those items; a new connector tool, `briefing_done`, ticks that one line in the source note (`- [ ]` becomes `- [x]`; a plain line gets ` ✅ YYYY-MM-DD`, the Tasks plugin's done date) and the briefing's own line, in one commit, and `reopen` undoes both. It accepts only a ref the briefing names, a source under `notes/`, and a line that hashes the same as when the briefing was written; otherwise it refuses and the person marks it in Obsidian. The brief skill's declaration adds `briefing_done`. Owner's step: deploy the connector, reconnect it once in claude.ai, and add `briefing_done` to the page's declaration.
+
 ## v2026-12-09 Rev. A
 
 ### Changed

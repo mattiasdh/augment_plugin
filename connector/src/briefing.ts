@@ -93,3 +93,94 @@ export async function tick(repo: Repo, a: { date: string; id: string; rev: numbe
   if (same) return `already ${mark}: ${id} r${rev} in ${path}`;
   return `ticked ${id} r${rev} ${mark} in ${path}`;
 }
+
+// ---- briefing_done: the For you items ----
+/**
+ * briefing_done: the page marks one For you item done, as the owner would in Obsidian. The
+ * briefing note carries, at the end of each item it can tick, `<!-- done: <path>#<hash> -->`:
+ * the source note under notes/ and a hash of the line the item came from (gen_briefing.py's
+ * `ref`). Only a ref the briefing names is accepted, and only that one source line changes:
+ * a `- [ ]` box becomes `- [x]`; any other line gets ` ✅ YYYY-MM-DD` at its end (the Tasks
+ * plugin's done date). Undo reverses exactly that. The briefing's own line gets `[x]` too.
+ */
+const FOR_YOU = "## For you";
+const DONE_DATE = /[ \t]+✅[ \t]*\d{4}-\d{2}-\d{2}[ \t]*$/;
+const BOX_DONE = /^([ \t]*(?:[-*+]|\d+\.)[ \t]+\[)([xX])(\])/;
+const BOX_OPEN = /^([ \t]*(?:[-*+]|\d+\.)[ \t]+\[) (\])/;
+
+/** The line as it reads undone, trimmed: what the hash is taken of, so ticking keeps the ref. */
+export function normLine(line: string): string {
+  return line.replace(/\r$/, "").replace(DONE_DATE, "").replace(BOX_DONE, "$1 $3").trim();
+}
+
+export async function lineHash(line: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normLine(line)));
+  return Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+}
+
+export function splitRef(ref: string): [string, string] {
+  const r = String(ref ?? "").trim(), i = r.lastIndexOf("#");
+  const path = r.slice(0, i), hash = r.slice(i + 1);
+  if (i < 0 || !/^[0-9a-f]{12}$/.test(hash)) throw new Refused(`${r} is not a done reference`);
+  if (!/^notes\/.+\.md$/.test(path) || path.split("/").some(p => p === ".." || p === "." || !p))
+    throw new Refused(`${path} is not a source note under notes/`);
+  return [path, hash];
+}
+
+/** The briefing with the For you line carrying `ref` boxed [x] or unboxed. */
+export function setForYou(text: string, ref: string, done: boolean): string {
+  const tag = `<!-- done: ${ref} -->`;
+  const lines = text.split("\n");
+  let inside = false, seen = false;
+  const hits: number[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i].replace(/\r$/, "");
+    if (inside) {
+      if (ln.startsWith("## ") || ln.trim() === "---") break;
+      if (/^[-*+][ \t]/.test(ln) && ln.includes(tag)) hits.push(i);
+    } else if (ln.trim() === FOR_YOU) inside = seen = true;
+  }
+  if (!seen) throw new Refused("the briefing has no For you section");
+  if (hits.length !== 1) throw new Refused(hits.length ? "that item is on several lines of For you; tick it in Obsidian" : "that item is not in this briefing's For you");
+  const i = hits[0];
+  const body = lines[i].replace(/^[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/, "");
+  lines[i] = (done ? "- [x] " : "- ") + body;
+  return lines.join("\n");
+}
+
+/** The source with the one line hashing to `hash` marked done or open. */
+export async function setSourceDone(text: string, hash: string, done: boolean, day: string): Promise<string> {
+  const lines = text.split("\n");
+  const hits: number[] = [];
+  for (let i = 0; i < lines.length; i++) if (lines[i].trim() && (await lineHash(lines[i])) === hash) hits.push(i);
+  if (!hits.length) throw new Refused("the line has changed in the note since the briefing; mark it in Obsidian");
+  if (hits.length > 1) throw new Refused("that line appears more than once in the note; mark it in Obsidian");
+  const i = hits[0], cr = lines[i].endsWith("\r") ? "\r" : "";
+  let ln = lines[i].replace(/\r$/, "");
+  if (BOX_OPEN.test(ln) || BOX_DONE.test(ln)) ln = ln.replace(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+\[)[ xX](\])/, `$1${done ? "x" : " "}$2`);
+  else { ln = ln.replace(DONE_DATE, "").replace(/[ \t]+$/, ""); if (done) ln += ` ✅ ${day}`; }
+  lines[i] = ln + cr;
+  return lines.join("\n");
+}
+
+export async function done(repo: Repo, a: { date: string; ref: string; done: boolean }, now: string, by: string): Promise<string> {
+  const ymd = day(a.date);
+  const bpath = `augment_wiki/view/briefings/briefing-${ymd}.md`;
+  const [path, hash] = splitRef(a.ref);
+  const ref = `${path}#${hash}`, on = a.done !== false;
+  let same = false;
+  await commitFresh(repo, `DONE: ${on ? "" : "reopened "}${path.split("/").pop()} from briefing-${ymd}\n\nAssisted-by: ${by}`, async () => {
+    const b = await repo.readExact(bpath);
+    if (!b) throw new Refused(`no briefing for ${String(a.date).trim()}`);
+    const bout = setForYou(b.text, ref, on);              // first: the ref must be one this briefing names
+    const s = await repo.readExact(path);
+    if (!s) throw new Refused(`${path} is not in the vault`);
+    const sout = await setSourceDone(s.text, hash, on, String(now).slice(0, 10));
+    const out = [];
+    if (bout !== b.text) out.push({ path: bpath, text: bout });
+    if (sout !== s.text) out.push({ path, text: sout });
+    same = !out.length;
+    return out;
+  });
+  return same ? `already ${on ? "done" : "open"}: ${path}` : `${on ? "done" : "reopened"}: ${path}`;
+}

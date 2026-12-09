@@ -292,6 +292,19 @@ def diff_lines(root, base, tip, path):
     return added, removed
 
 
+_DONE_DATE = re.compile(r"[ \t]+✅[ \t]*\d{4}-\d{2}-\d{2}[ \t]*$")
+_BOX_DONE = re.compile(r"^([ \t]*(?:[-*+]|\d+\.)[ \t]+\[)[xX](\])")
+
+
+def line_ref(path, line):
+    """`<path>#<hash>`: the done reference of one source line, as the connector's briefing_done
+    reads it (connector/src/briefing.ts lineHash). The hash is of the line as it reads undone,
+    so ticking it keeps the reference."""
+    import hashlib
+    s = _BOX_DONE.sub(r"\1 \2", _DONE_DATE.sub("", line.rstrip("\r"))).strip()
+    return f"{path}#{hashlib.sha256(s.encode('utf-8')).hexdigest()[:12]}"
+
+
 def norm_task(t):
     return re.sub(r"\s+", " ", re.sub(r"[⏫🔼🔽📅⏳🛫✅➕🔁].*$", "", t)).strip().lower()
 
@@ -338,12 +351,12 @@ def note_changes(root, cfg, base, tip, paths, rx):
             m = TASK.match(t)
             if m:
                 if m.group(1) == " ":
-                    tasks_new.append({"line": n, "text": m.group(2).strip()})
+                    tasks_new.append({"line": n, "text": m.group(2).strip(), "ref": line_ref(p, t)})
                 elif m.group(1) in "xX":
                     tasks_done.append({"line": n, "text": m.group(2).strip(), "was_open": norm_task(m.group(2)) in gone})
                 continue
             why = [k for k, r in (("owner", alias_rx), ("action", word_rx), ("arrow", arrow_rx), ("done", DONE)) if r.search(t)]
-            row = {"line": n, "text": t.strip()[:300]}
+            row = {"line": n, "text": t.strip()[:300], "ref": line_ref(p, t)}
             if why:
                 cands.append(dict(row, marker=why))
             lines.append(row)

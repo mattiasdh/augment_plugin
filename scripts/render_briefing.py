@@ -114,6 +114,9 @@ li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark]:hover:not(:disa
 li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="approve"]:hover:not(:disabled) { background: var(--ok); }
 li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="reject"]:hover:not(:disabled) { background: var(--no); }
 li.tick:has(.st-approve, .st-reject, .st-hold) button[data-mark="hold"]:hover:not(:disabled) { background: var(--wait); }
+li.todo button[data-done] { color: #fff; background: var(--ok); border-color: var(--ok); }
+li.todo.done button[data-done] { color: var(--ok); background: transparent; }
+li.todo.done button[data-done]:hover:not(:disabled) { color: #fff; background: var(--ok); }
 #send { color: #fff; background: var(--clay); border-color: var(--clay); padding: 3px 14px; }
 #send:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
 #mic { color: var(--clay); border-color: var(--clay); padding: 3px 12px; }
@@ -192,9 +195,17 @@ def parse(body):
     return title, headline, sections, tail or []
 
 
-def item(text, vault):
-    """One list item; an item with sub-lines (a meeting's prep) folds open on the page."""
+DONE_TAG = re.compile(r"\s*<!--\s*done:\s*(.+?)\s*-->\s*$")
+
+
+def item(text, vault, date=""):
+    """One list item; an item with sub-lines (a meeting's prep) folds open on the page. An item
+    ending in `<!-- done: <ref> -->` (For you) gets a done button, shown only when the page is live."""
     text, *subs = text.split(SUB)
+    ref = ""
+    t = DONE_TAG.search(text)
+    if t:
+        ref, text = t.group(1), text[:t.start()]
     done = False
     m = re.match(r"^\[( |x|X)\]\s+(.*)$", text)
     if m:
@@ -205,6 +216,12 @@ def item(text, vault):
     if subs:
         rows = "".join(f"<li>{inline(x, vault)}</li>" for x in subs)
         inner = f'<details open><summary>{inner}</summary><ul class="prep">{rows}</ul></details>'
+    if ref:
+        b = "reopen" if done else "done"
+        inner += (f'<span class="acts-t"><button type="button" data-done="{"1" if done else ""}">{b}</button></span>'
+                  '<span class="tick-msg" role="status"></span>')
+        attrs = f' class="todo{" done" if done else ""}" data-ref="{html.escape(ref)}" data-date="{html.escape(date)}"'
+        return f'<li{attrs}><div>{inner}</div></li>'
     cls = ' class="done"' if done else ""
     return f'<li{cls}><div>{inner}</div></li>'
 
@@ -365,6 +382,23 @@ SCRIPT = r"""
     });
   }
 
+  for (const li of document.querySelectorAll("li.todo[data-ref]")) {
+    const b = li.querySelector("button[data-done]"), msg = li.querySelector(".tick-msg");
+    b.addEventListener("click", async () => {
+      const on = !li.classList.contains("done");
+      b.disabled = true; msg.textContent = "";
+      try {
+        await call("briefing_done", {date: li.dataset.date, ref: li.dataset.ref, done: on});
+        li.classList.toggle("done", on);
+        b.textContent = on ? "reopen" : "done";
+      } catch (e) {
+        msg.textContent = errMsg(e);
+      } finally {
+        b.disabled = false;
+      }
+    });
+  }
+
   send.addEventListener("click", async () => {
     if (sending) return;
     const sent = text.value, body = sent.trim();
@@ -488,7 +522,7 @@ def render(root, cfg, path, files):
         out.append(f"<section><h2>{html.escape(name)}</h2>")
         out += [f'<p class="note">{inline(p, vault)}</p>' for p in paras]
         if items:
-            out.append("<ol>" + "".join(item(i, vault) for i in items) + "</ol>")
+            out.append("<ol>" + "".join(item(i, vault, date) for i in items) + "</ol>")
         out.append("</section>")
     def when(v):
         try:

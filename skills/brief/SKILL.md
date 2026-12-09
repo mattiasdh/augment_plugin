@@ -51,7 +51,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/render_briefing.py" <vault>
 
 It lays the newest briefing out as one interactive HTML page (ticks, reactions, dictation), links the seven before it, prints its path, and rewrites the index `augment_wiki/view/briefing.md`. Publish that file with the Artifact tool: to `briefing.artifact_url` when set (an update, so the link never changes), else as a new artifact, then tell the person the link, which belongs in `config.yaml` as `briefing.artifact_url`. The Artifact tools are often deferred: load them with ToolSearch ("claude-artifacts publish") first. If none is found or the publish is refused, the note stands alone: say so in one line with the reason and stop; the next interactive `/augment:brief` publishes it. Unattended, that is a failure (phase 9).
 
-**Declare the page before its first publish** with `declare_capabilities`: `capabilities: {mcp: {servers: [{server: "Augment Cloudflare Connector", tools: ["vault_read", "briefing_tick", "capture_note"]}]}, dictation: {}}`. Later publishes check `read_declaration` and declare again only when it differs. Never declare it where the connector's tools are not available.
+**Declare the page before its first publish** with `declare_capabilities`: `capabilities: {mcp: {servers: [{server: "Augment Cloudflare Connector", tools: ["vault_read", "briefing_tick", "briefing_done", "capture_note"]}]}, dictation: {}}`. Later publishes check `read_declaration` and declare again when it differs. Never declare it without the connector.
 
 ## 6. Commit
 

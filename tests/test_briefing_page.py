@@ -117,3 +117,14 @@ for (const r of [{isError: true, payload: {content: [{type: "text", text: "no br
 console.log(checked({payload: "ok"}) ? "ok" : "");"""
     assert run_node(src).split("\n")[:3] == ["no briefing for x", "stale", "ok"]
     assert "checked(await mcp.callTool(" in js
+
+
+def test_for_you_item_with_done_ref_gets_a_done_button():
+    import render_briefing as rb
+    ref = "notes/10_PROJECTS/235 Sapinette/Memos/WS Archi.md#9d3314f83b2f"
+    out = rb.item(f"**Dress plans** In the memo. <!-- done: {ref} -->", "memos", "2026-12-09")
+    assert 'class="todo"' in out and 'data-date="2026-12-09"' in out
+    assert f'data-ref="{ref}"' in out and "<!--" not in out and ">done</button>" in out
+    ticked = rb.item(f"[x] **Dress plans** In the memo. <!-- done: {ref} -->", "memos", "2026-12-09")
+    assert 'class="todo done"' in ticked and ">reopen</button>" in ticked
+    assert "button" not in rb.item("**Plain** no ref.", "memos")

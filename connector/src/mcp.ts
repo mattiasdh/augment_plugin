@@ -269,6 +269,14 @@ export const TOOLS: Tool[] = [
     async run(a, ctx) { return briefing.tick(ctx.repo, { date: String(a.date ?? ""), id: String(a.id ?? ""), rev: Number(a.rev), mark: String(a.mark ?? "") }, ctx.by); },
   },
   {
+    name: "briefing_done",
+    description: "Mark one For you item of a dated morning briefing done (or open again), as the owner would in Obsidian: the source line it came from gets its box ticked, or ✅ and today's date at its end, and the briefing's line is ticked. Only an item the briefing names by its done reference is accepted.",
+    inputSchema: { type: "object", required: ["date", "ref"], properties: {
+      date: str("The briefing's date, YYYY-MM-DD or YYYYMMDD."), ref: str("The item's done reference, <path>#<hash>, as the page showed it."),
+      done: { type: "boolean", description: "true marks it done (the default), false opens it again." } } },
+    async run(a, ctx) { return briefing.done(ctx.repo, { date: String(a.date ?? ""), ref: String(a.ref ?? ""), done: a.done !== false }, ctx.now(), ctx.by); },
+  },
+  {
     name: "append_history",
     description: "Append entries to the ledger, as augment-runner's append_history does. GitHub cannot append to a file, so they are parked as one new file in augment_wiki/history.pending/, which compact_index.py merges into history.jsonl at the next script-capable run. Each entry must meet the write profile (schema/write-profile.json) for its kind: a source, a wiki note, a run marker (`ran`, never `date`), an event or a tooling line; one bad entry refuses the whole call, nothing is parked, and each problem is named.",
     inputSchema: { type: "object", required: ["entries"], properties: { entries: { type: "array", items: { type: "object" } } } },
