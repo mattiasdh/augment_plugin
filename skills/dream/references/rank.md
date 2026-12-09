@@ -45,7 +45,7 @@ An update to what answering does bumps the item's revision, and a tick only appl
 
 ## 2. Rank and name three
 
-Rank the whole pool and choose the three that matter most to the person tomorrow: what blocks other work, what settles the most, what has waited longest, and what they can still judge against a source they remember. The signals inform this; they do not decide it, since a high score on trivia is still trivia. Write the ranking for the briefing's morning, which is the date the briefing phase runs on in `briefing.timezone` (today, minutes from now), as `augment_wiki/view/briefings/ranking-YYYYMMDD.json`, exactly in the form `gen_briefing.py` reads:
+Rank the whole pool and choose the three that matter most to the person on the briefing's morning: what blocks other work, what settles the most, what has waited longest, and what they can still judge against a source they remember. The signals inform this; they do not decide it, since a high score on trivia is still trivia. Write the ranking for the briefing's morning, which is the date the briefing phase runs on in `briefing.timezone` (today, minutes from now, even when the run started before midnight), as `augment_wiki/view/briefings/ranking-YYYYMMDD.json`, at the path `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/gen_briefing.py" <vault> --ranking-path` prints (never work the date out by hand or take it from the conductor's brief), exactly in the form `gen_briefing.py` reads:
 
 ```
 {"top": [{"id": "CV-261204-1", "rev": 2, "line": "a-note gets Keyword another-note", "tickable": true}],

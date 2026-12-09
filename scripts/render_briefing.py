@@ -13,11 +13,17 @@ plain numbered lists, one per section of the note.
 
     render_briefing.py <vault> [--file PATH] [--out PATH]      --out default: the runner's scratch, <tmp>/augment-scratch/briefing.html
 
-Your three. The note's `## Your three` section (tick lines, `_ticks.py`) is laid out read-only
-with the line "tick them in Obsidian, or answer in a sweep": each line shows its state as the
-note holds it at render time (approve, reject, hold, or not ticked), so a tick made during
-the day appears on the next render; an item that needs a conversation shows "answer in a
-sweep" and no state. The page never writes a tick.
+Your three. The note's `## Your three` section (tick lines, `_ticks.py`) is laid out with the
+line "tick them in Obsidian, or answer in a sweep": each line shows its state as the note holds
+it at render time (approve, reject, hold, or not ticked); an item that needs a conversation
+shows "answer in a sweep" and no state. The page is interactive only through the viewer's
+Augment connector: once `claude.use("mcp")` resolves, it rereads the note (`vault_read`) so a
+tick made since render shows, each boxed line gets approve / reject / hold / clear buttons that
+call `briefing_tick` (the line carries `data-id`, `data-rev`, `data-date`), the line reads "tick
+here or in Obsidian, or answer in a sweep", and one reaction box (typed, or dictated when
+`claude.use("dictation")` is there) is saved with `capture_note` into the inbox. Without the
+connector the page stays read-only. Connector values are shown with textContent only; the page
+facts sit in `<script type="application/json" id="briefing-meta">`, every `<` escaped.
 
 Links: a wikilink `[[path|label]]` becomes a link to the note on GitHub,
 `<briefing.repo_url>/blob/<briefing.repo_branch, default main>/<path>.md`, so it opens
@@ -28,7 +34,7 @@ the note keeps its wikilinks. The page title is `briefing.title` (default "Morni
 Briefing"). Prints the path written.
 """
 import _cli
-import argparse, datetime, html, os, re, sys, tempfile, urllib.parse
+import argparse, datetime, html, json, os, re, sys, tempfile, urllib.parse
 _cli.help_guard()
 
 import _ticks
@@ -90,6 +96,17 @@ ul.prep strong { color: var(--ink); font-weight: 600; }
 ol.three > li > div { display: block; }
 .st { display: inline-block; font-size: 12px; line-height: 1.5; padding: 0 7px; margin-right: 8px; border: 1px solid var(--hairline); border-radius: 3px; color: var(--ink-soft); white-space: nowrap; }
 .st-approve, .st-reject, .st-hold { color: var(--ink); border-color: var(--clay); }
+.acts-t, #reaction, .tick-msg { display: none; }
+body.live .acts-t { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
+body.live #reaction { display: block; }
+.tick-msg:not(:empty) { display: block; color: var(--clay); font-size: 13px; margin-top: 4px; }
+button { font: inherit; font-size: 12px; color: var(--ink-soft); background: var(--bg); border: 1px solid var(--hairline); border-radius: 3px; padding: 1px 8px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--clay); color: var(--ink); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+#reaction textarea { width: 100%; box-sizing: border-box; min-height: 90px; font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--edge); border-radius: 4px; padding: 8px; }
+#reaction .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+#reaction-status { color: var(--ink-soft); font-size: 13px; margin: 0; }
 .foot { margin-top: 12px; color: var(--ink-grey); font-size: 12px; }
 section + .foot { margin-top: 36px; }
 @media (max-width: 640px) {
@@ -179,8 +196,13 @@ def item(text, vault):
 TICK_STATE = {"approve": "ticked: approve", "reject": "ticked: reject", "hold": "ticked: hold", None: "not ticked"}
 
 
-def three_item(text, vault):
-    """One line of Your three, read-only: its state as the note holds it, then the line as written."""
+SERVER = "Augment Cloudflare Connector"
+BUTTONS = "".join(f'<button type="button" data-mark="{m}">{m}</button>' for m in ("approve", "reject", "hold", "clear"))
+
+
+def three_item(text, vault, date=""):
+    """One line of Your three: its state as the note holds it, then the line as written; a boxed
+    line carries its id, revision and date and four tick buttons, shown only when the page is live."""
     text = text.split(SUB)[0]                        # the owner's sub-bullets are theirs, not the page's
     t = _ticks.parse_item(text)
     if t is None:
@@ -192,19 +214,177 @@ def three_item(text, vault):
     else:
         label, cls = _ticks.SWEEP, "sweep"
     rest = inline(t["rest"], vault)
-    return (f'<li class="tick"><div><span class="st st-{cls}">{html.escape(label)}</span>'
-            f'<code>{html.escape(t["id"])} r{t["rev"]}</code> <span class="rest">{rest}</span></div></li>')
+    attrs = acts = ""
+    if t["boxed"]:
+        attrs = f' data-id="{html.escape(t["id"])}" data-rev="{html.escape(str(t["rev"]))}" data-date="{html.escape(date)}"'
+        acts = f'<span class="acts-t">{BUTTONS}</span><span class="tick-msg" role="status"></span>'
+    return (f'<li class="tick"{attrs}><div><span class="st st-{cls}">{html.escape(label)}</span>'
+            f'<code>{html.escape(t["id"])} r{t["rev"]}</code> <span class="rest">{rest}</span>{acts}</div></li>')
 
 
-def three_section(name, paras, items, vault):
-    """The Your three section as the page lays it out: read-only, with where to answer."""
+def three_section(name, paras, items, vault, date=""):
+    """The Your three section as the page lays it out, with where to answer."""
     out = [f"<section><h2>{html.escape(name)}</h2>",
-           '<p class="note">Tick them in Obsidian, or answer in a sweep.</p>']
+           '<p class="note" id="three-where">Tick them in Obsidian, or answer in a sweep.</p>']
     out += [f'<p class="note">{inline(p, vault)}</p>' for p in paras]
     if items:
-        out.append('<ol class="three">' + "".join(three_item(i, vault) for i in items) + "</ol>")
+        out.append('<ol class="three">' + "".join(three_item(i, vault, date) for i in items) + "</ol>")
     out.append("</section>")
     return "\n".join(out)
+
+
+REACTION = """<section id="reaction"><h2>Your reaction</h2>
+<textarea id="reaction-text" aria-label="Your reaction to this briefing" placeholder="A thought on this morning's briefing"></textarea>
+<div class="row"><button id="mic" type="button" hidden aria-pressed="false">dictate</button><button id="send" type="button" disabled>Send</button>
+<p id="reaction-status" role="status"></p></div></section>"""
+
+# The page's logic. Read-only until the connector answers; connector values go in with textContent only.
+SCRIPT = r"""
+(async () => {
+  const meta = JSON.parse(document.getElementById("briefing-meta").textContent);
+  const STATE = {approve: "ticked: approve", reject: "ticked: reject", hold: "ticked: hold", clear: "not ticked"};
+  const BOX = {"x": "approve", "X": "approve", "-": "reject", ">": "hold", " ": "clear"};
+  const lines = Array.from(document.querySelectorAll("li.tick[data-id]"));
+  const text = document.getElementById("reaction-text");
+  const send = document.getElementById("send");
+  const mic = document.getElementById("mic");
+  const status = document.getElementById("reaction-status");
+  const say = (msg) => { status.textContent = msg; };
+  const errMsg = (e) => (e && e.message) ? String(e.message) : "the connector did not answer";
+  function setState(li, mark) {
+    const st = li.querySelector(".st");
+    st.textContent = STATE[mark] || "unrecognised mark";
+    st.className = "st st-" + (mark && mark !== "clear" ? mark : "open");
+  }
+  function payloadText(r) {
+    const p = r && r.payload;
+    if (typeof p === "string") return p;
+    if (p && Array.isArray(p.content)) return p.content.map(c => c && c.text || "").join("\n");
+    if (p && typeof p.text === "string") return p.text;
+    return p == null ? "" : JSON.stringify(p);
+  }
+  // A tool result flagged isError is a refusal, handled exactly as a rejected call.
+  function checked(r) {
+    if (r && (r.isError || (r.payload && r.payload.isError))) throw new Error(payloadText(r) || "the connector refused");
+    return r;
+  }
+  // The boxed lines of Your three only (to the next "## " heading or "---"), as _ticks.py and setMark read them.
+  function threeTicks(note) {
+    const out = [];
+    let inside = false;
+    for (const raw of note.split("\n")) {
+      const ln = raw.replace(/\r$/, "");
+      if (inside) {
+        if (ln.startsWith("## ") || ln.trim() === "---") break;
+        const m = /^[-*+][ \t]+\[([^\]]*)\][ \t]+(\S+)[ \t]+r(\d+)\b/.exec(ln);
+        if (m) out.push([m[1], m[2], m[3]]);
+      } else if (ln.trim() === "## Your three") inside = true;
+    }
+    return out;
+  }
+
+  // Dictation is resolved at load, so start() runs synchronously inside the click.
+  let dict = null, listening = false, micGone = false;
+  claude.use("dictation").then((d) => {
+    if (!d || micGone) return;
+    dict = d;
+    d.onPartial(({text: t}) => { if (listening) say(t ? "\u2026 " + t : "Listening\u2026"); });
+    d.onFinal(({text: t}) => {
+      if (!t) return;
+      text.value = (text.value && !/\s$/.test(text.value) ? text.value + " " : text.value) + t;
+      update(); if (listening) say("Listening\u2026");
+    });
+    d.onState(({state, reason}) => {
+      if (state === "listening") { listening = true; mic.textContent = "stop"; mic.setAttribute("aria-pressed", "true"); }
+      else if (state === "idle" || state === "stopped" || state === "error") {
+        listening = false; mic.textContent = "dictate"; mic.setAttribute("aria-pressed", "false");
+        if (reason === "not_granted") hideMic();
+      }
+    });
+    mic.hidden = false;
+  }).catch(() => {});
+  function hideMic() { micGone = true; dict = null; mic.hidden = true; }
+  mic.addEventListener("click", () => {
+    if (!dict) return;
+    if (listening) {
+      listening = false; mic.textContent = "dictate"; mic.setAttribute("aria-pressed", "false"); say("");
+      dict.stop().catch(() => {});
+      return;
+    }
+    let p;
+    try { p = dict.start(); } catch (e) { say(errMsg(e)); return; }
+    listening = true; mic.textContent = "stop"; mic.setAttribute("aria-pressed", "true"); say("Listening\u2026");
+    Promise.resolve(p).catch((e) => {
+      listening = false; mic.textContent = "dictate"; mic.setAttribute("aria-pressed", "false");
+      const code = e && (e.code || e.message);
+      if (code === "not_granted") { hideMic(); say("Dictation is not allowed on this page."); }
+      else if (code === "dismissed") say("");
+      else say(errMsg(e));
+    });
+  });
+
+  let sending = false;
+  function update() { send.disabled = sending || !text.value.trim(); }
+  text.addEventListener("input", update);
+
+  let mcp = null;
+  try { mcp = await claude.use("mcp"); } catch (e) { mcp = null; }
+  if (!mcp) return;                                   // no connector: the page stays read-only
+  const call = async (tool, input) => checked(await mcp.callTool(meta.server, tool, input));
+  for (const li of lines) {
+    const msg = li.querySelector(".tick-msg");
+    const buttons = Array.from(li.querySelectorAll("button[data-mark]"));
+    for (const b of buttons) b.addEventListener("click", async () => {
+      buttons.forEach(x => { x.disabled = true; });
+      msg.textContent = "";
+      try {
+        await call("briefing_tick", {date: li.dataset.date, id: li.dataset.id, rev: Number(li.dataset.rev), mark: b.dataset.mark});
+        li.dataset.tickedSinceLoad = "1";
+        setState(li, b.dataset.mark);
+      } catch (e) {
+        msg.textContent = errMsg(e);
+      } finally {
+        buttons.forEach(x => { x.disabled = false; });
+      }
+    });
+  }
+
+  send.addEventListener("click", async () => {
+    if (sending) return;
+    const sent = text.value, body = sent.trim();
+    if (!body) return;
+    const now = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const stamp = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
+    const day = meta.date.replace(/-/g, "");
+    sending = true; update(); say("Saving\u2026");
+    try {
+      await call("capture_note", {
+        title: "Briefing reaction " + stamp,
+        body: body + "\n\nOn [[augment_wiki/view/briefings/briefing-" + day + "|the briefing of " + meta.heading + "]].",
+        authorship: "person"});
+      // keep whatever was typed or dictated during the save
+      text.value = text.value === sent ? "" : text.value.startsWith(sent) ? text.value.slice(sent.length).trimStart() : text.value;
+      say("Saved to the inbox");
+    } catch (e) {
+      say(errMsg(e));
+    }
+    sending = false; update();
+  });
+  document.body.classList.add("live");
+  const where = document.getElementById("three-where");
+  if (where) where.textContent = "Tick here or in Obsidian, or answer in a sweep.";
+
+  // The note as it is now, so a tick made since render shows.
+  try {
+    const note = payloadText(await call("vault_read", {path: meta.path}));
+    for (const m of threeTicks(note)) {
+      const li = lines.find(l => l.dataset.id === m[1] && l.dataset.rev === m[2]);
+      if (li && !li.dataset.tickedSinceLoad) setState(li, BOX[m[0]]);
+    }
+  } catch (e) { /* the render-time state stands */ }
+
+})();
+"""
 
 
 def heading(root, path):
@@ -255,6 +435,8 @@ def render(root, cfg, path, files):
     page_title = str(b.get("title") or "Morning Briefing")
     fm, body = split_note(open(os.path.join(root, path), encoding="utf-8").read())
     title, headline, sections, tail = parse(body)
+    m = re.search(r"(\d{4})(\d{2})(\d{2})\.md$", path)
+    date = f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else ""
     acts, lists = [], []
     for name, paras, items, subs in sections:
         if subs and not acts:            # the first section with ### subsections is the project strip
@@ -285,7 +467,7 @@ def render(root, cfg, path, files):
         if not paras and not items:
             continue
         if name == _ticks.HEADING[3:]:
-            out.append(three_section(name, paras, items, vault))
+            out.append(three_section(name, paras, items, vault, date))
             continue
         out.append(f"<section><h2>{html.escape(name)}</h2>")
         out += [f'<p class="note">{inline(p, vault)}</p>' for p in paras]
@@ -304,7 +486,11 @@ def render(root, cfg, path, files):
     if earlier:
         out.append('<p class="foot">Earlier briefings: ' + ", ".join(
             inline(f"[[{p[:-3]}|{heading(root, p)}]]", vault) for p in earlier) + ".</p>")
+    out.append(REACTION)
     out.append("</div></main>")
+    meta = json.dumps({"date": date, "path": path, "server": SERVER, "heading": title}).replace("<", "\\u003c")
+    out.append(f'<script type="application/json" id="briefing-meta">{meta}</script>')
+    out.append(f"<script>{SCRIPT}</script>")
     return "\n".join(out) + "\n"
 
 

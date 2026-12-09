@@ -502,10 +502,10 @@ def test_your_three_rendered_with_non_tickable_marker(tmp_vault):
     run("render_briefing.py", tmp_vault, "--out", out)
     page = out.read_text(encoding="utf-8")
     assert "Tick them in Obsidian, or answer in a sweep." in page
-    assert page.count('<li class="tick">') == 4
+    assert page.count('<li class="tick"') == 4 and page.count('<li class="tick" data-id=') == 3
     assert "ticked: approve" in page and "not ticked" in page and "ticked: hold" in page
     assert re.search(r'<span class="st st-sweep">answer in a sweep</span><code>MB-261203-4 r1</code>', page)
-    assert "<input" not in page and "owner's own sub-bullet" not in page                              # read-only; the owner's notes stay in Obsidian
+    assert "<input" not in page and "owner's own sub-bullet" not in page                              # no form inputs on the lines; the owner's notes stay in Obsidian
     assert page.count("answer in a sweep") >= 3                                                      # legend, marker, line's own ending
 
 

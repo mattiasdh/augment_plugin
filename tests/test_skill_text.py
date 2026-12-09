@@ -546,3 +546,30 @@ def test_carried_rulings_in_the_lean_skills():
     phase9 = t["skills/dream/references/phase-9-brief.md"]
     assert "| head" not in phase9 and phase9.count("**9. Brief**") == 1
     assert "connect the Microsoft 365 connector, and add it" not in (ROOT / "docs" / "scheduling.md").read_text(encoding="utf-8")
+
+
+def test_rank_names_its_file_through_the_script_and_never_says_tomorrow():
+    """The ranking file is named by `gen_briefing.py --ranking-path`, never by hand: a hand-named file once took the
+    next day's date, and the morning's Your three fell back to the day before's ranking."""
+    rank = (DREAM / "references" / "rank.md").read_text(encoding="utf-8")
+    assert "--ranking-path" in rank
+    assert "tomorrow" not in rank.lower()
+
+
+def test_publishing_loads_deferred_artifact_tools_before_giving_up():
+    """In a scheduled session the Artifact tools are deferred: the run must load them before it may call publishing
+    unavailable, and an unattended run that still cannot publish reports it as a failure, not a passing line."""
+    for rel in ("skills/brief/SKILL.md", "skills/dream/references/phase-9-brief.md", "docs/scheduling.md"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "ToolSearch" in text, rel
+    phase = (DREAM / "references" / "phase-9-brief.md").read_text(encoding="utf-8")
+    assert "failure" in phase.lower()
+
+
+def test_brief_declares_the_interactive_page():
+    """The interactive briefing page declares the connector tools it calls, and the connector surface names the tick tool."""
+    brief = (ROOT / "skills" / "brief" / "SKILL.md").read_text(encoding="utf-8")
+    for word in ("briefing_tick", "capture_note", "dictation", "declare_capabilities", "read_declaration"):
+        assert word in brief, word
+    assert "briefing_tick" in (ROOT / "rules" / "surfaces.md").read_text(encoding="utf-8")
+    assert len(brief.encode("utf-8")) < 7000

@@ -154,3 +154,22 @@ def test_invalid_calendar_value_renders_the_unknown_failure_line(tmp_vault):
     assert "Agenda:" not in page(tmp_vault)
     write_briefing(tmp_vault, "ok")
     assert "Agenda:" not in page(tmp_vault)
+
+
+def test_ranking_path_is_the_briefing_morning_not_the_next_day(tmp_vault, monkeypatch, capsys):
+    """The nightly ranking is written for the morning the briefing phase runs on: at 05:00 on the 8th, ranking-20261208.
+    A run that named its file by hand once wrote the 9th, and the 8th's briefing fell back to the 7th's ranking."""
+    g = load("gen_briefing")
+    _Clock(monkeypatch, g, 2026, 12, 8)
+    (tmp_vault / "augment_wiki" / "config.yaml").write_text("briefing:\n  timezone: Europe/Brussels\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["gen_briefing.py", str(tmp_vault), "--ranking-path"])
+    g.main()
+    assert capsys.readouterr().out.strip() == "augment_wiki/view/briefings/ranking-20261208.json"
+
+
+def test_ranking_path_reads_the_day_in_briefing_timezone():
+    """Past midnight in Brussels but still the evening before in UTC: the morning is Brussels' day."""
+    g = load("gen_briefing")
+    from zoneinfo import ZoneInfo
+    late = datetime.datetime(2026, 12, 7, 23, 30, tzinfo=datetime.timezone.utc)
+    assert g.ranking_path(late.astimezone(ZoneInfo("Europe/Brussels"))) == "augment_wiki/view/briefings/ranking-20261208.json"
